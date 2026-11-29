@@ -1,6 +1,6 @@
 # Kairo
 
-[![CI](https://github.com/YOUR_ORG/YOUR_REPO/actions/workflows/ci.yml/badge.svg)](https://github.com/YOUR_ORG/YOUR_REPO/actions/workflows/ci.yml)
+[![CI](https://github.com/GC-WORK11/kairo/actions/workflows/ci.yml/badge.svg)](https://github.com/GC-WORK11/kairo/actions/workflows/ci.yml)
 
 **Real-time cloud intelligence layer for AI coding agents.**
 
