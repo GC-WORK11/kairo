@@ -129,9 +129,12 @@ export async function GET(req: NextRequest) {
 
   const verdict = decide(intelligence);
 
+  const substituted = Boolean(version && version !== npm.resolvedVersion);
   return NextResponse.json({
     package: name,
     version: npm.resolvedVersion,
+    requested_version: version,
+    substituted,
     ecosystem: "npm",
     command: `npm install ${name}@${npm.resolvedVersion}`,
     checked_at: new Date().toISOString(),

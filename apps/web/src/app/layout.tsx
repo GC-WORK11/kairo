@@ -39,9 +39,9 @@ export default function RootLayout({
                   </div>
                   <span className="text-sm font-medium tracking-tight text-stone-200">kairo</span>
                 </a>
-                <nav className="flex items-center gap-6 text-[13px] text-stone-500">
-                  <a href="/#rules" className="transition-colors hover:text-stone-200">rules</a>
-                  <a href="/#api" className="transition-colors hover:text-stone-200">api</a>
+                <nav className="flex items-center gap-6 text-[13px] text-stone-400">
+                  <a href="#rules" className="transition-colors hover:text-stone-200">rules</a>
+                  <a href="#api" className="transition-colors hover:text-stone-200">api</a>
                   <a
                     href="https://github.com/GC-WORK11/kairo"
                     className="transition-colors hover:text-stone-200"

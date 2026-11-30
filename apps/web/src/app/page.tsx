@@ -17,6 +17,8 @@ interface Verdict {
   command: string;
   package: string;
   version: string;
+  requested_version?: string | null;
+  substituted?: boolean;
   evidence: Evidence[];
 }
 
@@ -120,6 +122,9 @@ export default function Home() {
           if (!res.ok) {
             setPhase("error");
             setErrorMsg(data.error ?? `check failed (${res.status})`);
+            const url = new URL(window.location.href);
+            url.searchParams.set("package", target);
+            window.history.replaceState(null, "", url.toString());
           } else {
             setResult(data);
             setPhase("verdict");
@@ -186,7 +191,7 @@ export default function Home() {
                 e.preventDefault();
                 runCheck(input);
               }}
-              className="flex items-center gap-2"
+              className="flex items-center gap-2 border-b border-stone-800 pb-2.5 focus-within:border-stone-600 transition-colors"
             >
               <span className="text-stone-500 select-none">$</span>
               <span className="text-stone-400 select-none whitespace-nowrap hidden sm:inline">npm install</span>
@@ -251,7 +256,7 @@ export default function Home() {
                   </div>
                   
                 </div>
-                <p className="mt-2 text-[11px] text-stone-600">
+                <p className="mt-2 text-[12px] text-stone-500">
                   {result.package}@{result.version} — computed just now from live registry and osv data
                 </p>
                 <h2 className="mt-3 font-sans text-lg font-semibold tracking-tight text-stone-100">
@@ -262,21 +267,29 @@ export default function Home() {
                 </p>
                 {result.recommended_action && (
                   <p className="mt-3 font-sans text-[13px] text-stone-400">
-                    <span className="text-stone-200 font-medium">recommended —</span>{" "}
+                    <span className="text-stone-200 font-medium">recommended —&#160;</span>
                     {result.recommended_action}
                   </p>
+                )}
+                {result.substituted && (
+                  <div className="mt-3 flex items-start gap-2.5 text-[13px] animate-[fadein_0.4s_ease-out]">
+                    <span className="mt-0.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" />
+                    <span className="leading-relaxed text-amber-200/90">
+                      you asked for {result.requested_version} — that version does not exist on the registry; this verdict is for {result.version}. nothing was silently swapped.
+                    </span>
+                  </div>
                 )}
                 {result.evidence.length > 0 && (
                   <div className="mt-4 space-y-1 border-t border-stone-800/80 pt-3">
                     {result.evidence.map((ev, i) => (
-                      <p key={i} className="text-[11.5px] text-stone-400">
+                      <p key={i} className="text-[12.5px] text-stone-300">
                         <span className="text-stone-500">[{ev.source}]</span>{" "}
                         <span className="text-stone-400">{ev.detail}</span>
                       </p>
                     ))}
                   </div>
                 )}
-                <p className="mt-4 text-[11px] text-stone-600">
+                <p className="mt-4 text-[12px] text-stone-500">
                   share this verdict —{" "}
                   <span className="text-stone-500">
                     kairo-01.vercel.app/?package={encodeURIComponent(`${result.package}@${result.version}`)}
@@ -304,7 +317,7 @@ export default function Home() {
                 runCheck(ex.label);
               }}
               title={ex.note}
-              className="rounded-full border border-stone-800 px-3 py-1.5 font-mono text-[11.5px] text-stone-400 transition-all hover:border-stone-600 hover:text-stone-200 active:scale-[0.97]"
+              className="rounded-full border border-stone-800 px-3 py-1.5 font-mono text-[12.5px] text-stone-300 transition-all hover:border-stone-600 hover:text-stone-200 active:scale-[0.97]"
             >
               {ex.label}
             </button>
