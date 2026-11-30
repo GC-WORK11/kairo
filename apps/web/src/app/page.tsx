@@ -1,6 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+interface Evidence {
+  evidence_type: string;
+  source: string;
+  detail: string;
+}
 
 interface Verdict {
   verdict: "Allow" | "Warn" | "Block";
@@ -11,213 +17,380 @@ interface Verdict {
   command: string;
   package: string;
   version: string;
-  evidence: { evidence_type: string; source: string; detail: string }[];
-  error?: string;
+  evidence: Evidence[];
 }
 
+type Phase = "idle" | "typing" | "scanning" | "verdict" | "error";
+
 const EXAMPLES = [
-  { label: "lodash@4.17.21", hint: "the classic" },
-  { label: "flatmap-stream@0.1.1", hint: "the famous malicious one" },
-  { label: "express", hint: "latest" },
+  { label: "lodash@4.17.21", note: "a classic with a surprise" },
+  { label: "flatmap-stream@0.1.1", note: "the famous malicious one" },
+  { label: "react", note: "clean" },
+  { label: "axios@0.21.1", note: "carries a real CVE" },
 ];
 
-const VERDICT_STYLE: Record<string, { ring: string; text: string; bg: string; label: string }> = {
-  Allow: { ring: "ring-emerald-500/30", text: "text-emerald-400", bg: "bg-emerald-500/10", label: "ALLOW" },
-  Warn: { ring: "ring-amber-500/30", text: "text-amber-400", bg: "bg-amber-500/10", label: "WARN" },
-  Block: { ring: "ring-red-500/30", text: "text-red-400", bg: "bg-red-500/10", label: "BLOCK" },
+const VERDICT_COLOR: Record<string, { text: string; bar: string; glow: string }> = {
+  Allow: { text: "text-emerald-400", bar: "bg-emerald-400", glow: "shadow-emerald-500/10" },
+  Warn: { text: "text-amber-400", bar: "bg-amber-400", glow: "shadow-amber-500/10" },
+  Block: { text: "text-red-400", bar: "bg-red-400", glow: "shadow-red-500/10" },
 };
+
+const SCAN_STEPS = [
+  "resolving version on the npm registry",
+  "reading publish time, scripts, license, provenance",
+  "querying osv.dev for live advisories",
+  "weighing the six rules",
+];
+
+function useCountUp(target: number, active: boolean, duration = 700) {
+  const [value, setValue] = useState(0);
+  useEffect(() => {
+    if (!active) {
+      setValue(0);
+      return;
+    }
+    let frame: number;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const t = Math.max(0, Math.min(1, (now - start) / duration));
+      setValue(Math.round(target * (1 - Math.pow(1 - t, 3))));
+      if (t < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [target, active, duration]);
+  return value;
+}
 
 export default function Home() {
   const [input, setInput] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [typedCommand, setTypedCommand] = useState("");
+  const [scanStep, setScanStep] = useState(0);
   const [result, setResult] = useState<Verdict | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const score = useCountUp(result?.risk_score ?? 0, phase === "verdict");
 
-  async function check(pkg?: string) {
-    const target = (pkg ?? input).trim();
+  const clearTimers = () => {
+    timers.current.forEach(clearTimeout);
+    timers.current = [];
+  };
+
+  const runCheck = useCallback(async (rawTarget: string) => {
+    const target = rawTarget.trim();
     if (!target) return;
-    if (pkg) setInput(pkg);
-    setLoading(true);
-    setError(null);
+    clearTimers();
     setResult(null);
+    setErrorMsg(null);
+
+    // typing phase — the terminal types the command, honest theater
+    const command = `npm install ${target}`;
+    setPhase("typing");
+    setTypedCommand("");
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const typeMs = reduced ? 0 : 22;
+    for (let i = 0; i <= command.length; i++) {
+      timers.current.push(
+        setTimeout(() => setTypedCommand(command.slice(0, i)), i * typeMs)
+      );
+    }
+    const typeDone = command.length * typeMs + 120;
+
+    // scanning phase — steps appear as the request flies
+    timers.current.push(setTimeout(() => {
+      setPhase("scanning");
+      setScanStep(0);
+      SCAN_STEPS.forEach((_, i) => {
+        timers.current.push(setTimeout(() => setScanStep(i + 1), 350 * (i + 1)));
+      });
+    }, typeDone));
+
+    const fetchStarted = Date.now();
     try {
       const res = await fetch(`/api/check?package=${encodeURIComponent(target)}`);
       const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? `check failed (${res.status})`);
-      } else {
-        setResult(data);
-      }
+      const elapsed = Date.now() - fetchStarted;
+      const minScan = typeDone + (reduced ? 200 : 1500);
+      const wait = Math.max(0, minScan - elapsed - typeDone);
+      timers.current.push(
+        setTimeout(() => {
+          if (!res.ok) {
+            setPhase("error");
+            setErrorMsg(data.error ?? `check failed (${res.status})`);
+          } else {
+            setResult(data);
+            setPhase("verdict");
+            const url = new URL(window.location.href);
+            url.searchParams.set("package", target);
+            window.history.replaceState(null, "", url.toString());
+          }
+        }, wait)
+      );
     } catch {
-      setError("network error — try again");
-    } finally {
-      setLoading(false);
+      timers.current.push(
+        setTimeout(() => {
+          setPhase("error");
+          setErrorMsg("the network refused — check your connection and try again");
+        }, typeDone + 800)
+      );
     }
-  }
+  }, []);
 
-  const style = result ? VERDICT_STYLE[result.verdict] : null;
+  // on load: shared ?package= or the specimen demo
+  useEffect(() => {
+    const param = new URLSearchParams(window.location.search).get("package");
+    const specimen = param ?? "lodash@4.17.21";
+    if (param) setInput(param);
+    const t = setTimeout(() => runCheck(specimen), 700);
+    return () => {
+      clearTimeout(t);
+      clearTimers();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const color = result ? VERDICT_COLOR[result.verdict] : null;
 
   return (
-    <div className="bg-stone-950 text-stone-100">
-      {/* hero */}
-      <section className="mx-auto max-w-5xl px-6 pt-20 pb-16 sm:pt-28">
-        <p className="font-mono text-xs tracking-[0.3em] uppercase text-stone-500">
+    <div>
+      {/* hero — the terminal is the product */}
+      <section className="mx-auto max-w-5xl px-6 pt-16 sm:pt-24 pb-10">
+        <p className="font-mono text-[11px] tracking-[0.35em] uppercase text-stone-500">
           real-time cloud intelligence
         </p>
-        <h1 className="mt-4 text-4xl sm:text-6xl font-semibold tracking-tight text-balance">
-          Your agent is about to install something.
-          <span className="text-stone-500"> Should it?</span>
+        <h1 className="mt-5 max-w-3xl text-[2.6rem] leading-[1.05] sm:text-6xl font-semibold tracking-[-0.03em]">
+          Your agent is about to install&nbsp;something.
+          <span className="text-stone-500"> Should&nbsp;it?</span>
         </h1>
-        <p className="mt-6 max-w-2xl text-lg text-stone-400 leading-relaxed">
-          Kairo intercepts package installs before execution and validates them
-          against live risk data — OSV advisories, the npm registry, publish
-          age, lifecycle scripts, license, provenance. This is the live engine.
-          Type any npm package and watch it decide.
+        <p className="mt-6 max-w-xl text-[15px] leading-relaxed text-stone-400">
+          Kairo validates package installs against live risk data before they
+          execute — OSV advisories, the npm registry, publish age, lifecycle
+          scripts, license, provenance. This page is the live engine. Watch.
         </p>
 
-        {/* live check */}
-        <div className="mt-10">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              check();
-            }}
-            className="flex flex-col sm:flex-row gap-3"
-          >
-            <div className="relative flex-1">
-              <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 font-mono text-sm text-stone-500">
-                npm install
-              </span>
+        {/* terminal */}
+        <div className="mt-10 overflow-hidden rounded-2xl border border-stone-800 bg-black/60 shadow-2xl shadow-black/40">
+          <div className="flex items-center gap-1.5 border-b border-stone-800/80 px-4 py-3">
+            <span className="h-2.5 w-2.5 rounded-full bg-stone-800" />
+            <span className="h-2.5 w-2.5 rounded-full bg-stone-800" />
+            <span className="h-2.5 w-2.5 rounded-full bg-stone-800" />
+            <span className="ml-3 font-mono text-[11px] text-stone-600">kairo — live</span>
+          </div>
+          <div className="p-5 sm:p-6 font-mono text-[13px] leading-relaxed">
+            {/* input line */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                runCheck(input);
+              }}
+              className="flex items-center gap-2"
+            >
+              <span className="text-stone-500 select-none">$</span>
+              <span className="text-stone-400 select-none whitespace-nowrap hidden sm:inline">npm install</span>
               <input
+                ref={inputRef}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="lodash@4.17.21"
+                placeholder="any-package@version"
                 spellCheck={false}
-                className="w-full rounded-xl border border-stone-800 bg-stone-900 py-3.5 pl-28 pr-4 font-mono text-sm text-stone-100 placeholder:text-stone-600 focus:border-stone-600 focus:outline-none"
+                autoComplete="off"
+                aria-label="package to check"
+                className="w-full bg-transparent text-stone-100 placeholder:text-stone-700 focus:outline-none caret-emerald-400"
               />
-            </div>
-            <button
-              type="submit"
-              disabled={loading}
-              className="rounded-xl bg-stone-100 px-6 py-3.5 text-sm font-semibold text-stone-950 transition-colors hover:bg-white disabled:opacity-50"
-            >
-              {loading ? "checking…" : "check"}
-            </button>
-          </form>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {EXAMPLES.map((ex) => (
               <button
-                key={ex.label}
-                onClick={() => check(ex.label)}
-                className="rounded-full border border-stone-800 px-3 py-1 font-mono text-xs text-stone-400 transition-colors hover:border-stone-600 hover:text-stone-200"
-                title={ex.hint}
+                type="submit"
+                className="rounded-md border border-stone-700 px-2.5 py-1 text-[11px] text-stone-400 transition-colors hover:border-stone-500 hover:text-stone-200"
               >
-                {ex.label}
+                run
               </button>
-            ))}
-          </div>
-        </div>
+            </form>
 
-        {/* verdict */}
-        {error && (
-          <div className="mt-6 rounded-xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-sm text-red-300">
-            {error}
-          </div>
-        )}
-        {result && style && (
-          <div className={`mt-6 rounded-2xl ring-1 ${style.ring} ${style.bg} p-6`}>
-            <div className="flex flex-wrap items-baseline justify-between gap-3">
-              <div className="flex items-baseline gap-4">
-                <span className={`font-mono text-2xl font-bold tracking-tight ${style.text}`}>
-                  {style.label}
-                </span>
-                <span className="font-mono text-sm text-stone-400">
-                  risk {result.risk_score}
-                </span>
+            {/* typed echo of the running command */}
+            {(phase === "typing" || phase === "scanning") && (
+              <div className="mt-4 text-stone-500">
+                <span className="text-stone-600">running:</span>{" "}
+                <span className="text-stone-300">{typedCommand}</span>
+                <span className="ml-0.5 inline-block h-3.5 w-[7px] translate-y-[2px] animate-pulse bg-emerald-400/80" />
               </div>
-              <span className="font-mono text-xs text-stone-500">
-                {result.command}
-              </span>
-            </div>
-            <h2 className="mt-3 text-lg font-semibold text-stone-100">{result.title}</h2>
-            <p className="mt-1 text-sm leading-relaxed text-stone-300">{result.summary}</p>
-            {result.recommended_action && (
-              <p className="mt-3 text-sm text-stone-400">
-                <span className="font-medium text-stone-200">recommended:</span>{" "}
-                {result.recommended_action}
+            )}
+
+            {/* scanning steps */}
+            {phase === "scanning" && (
+              <div className="mt-3 space-y-1.5">
+                {SCAN_STEPS.slice(0, scanStep).map((step, i) => (
+                  <div key={step} className="flex items-center gap-2 text-stone-500 animate-[fadein_0.3s_ease-out]">
+                    <span className={i === scanStep - 1 ? "text-emerald-500" : "text-stone-600"}>
+                      {i === scanStep - 1 ? "▸" : "✓"}
+                    </span>
+                    <span className={i === scanStep - 1 ? "text-stone-300" : ""}>{step}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* verdict */}
+            {phase === "verdict" && result && color && (
+              <div className="mt-5 animate-[fadein_0.4s_ease-out]">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                  <span className={`text-3xl font-bold tracking-tight ${color.text}`}>
+                    {result.verdict.toUpperCase()}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <div className="h-1.5 w-32 overflow-hidden rounded-full bg-stone-800">
+                      <div
+                        className={`h-full rounded-full ${color.bar} transition-[width] duration-700 ease-out`}
+                        style={{ width: `${score}%` }}
+                      />
+                    </div>
+                    <span className="text-sm text-stone-400 tabular-nums">
+                      risk {score}
+                    </span>
+                  </div>
+                  
+                </div>
+                <p className="mt-2 text-[11px] text-stone-600">
+                  {result.package}@{result.version} — computed just now from live registry and osv data
+                </p>
+                <h2 className="mt-3 font-sans text-lg font-semibold tracking-tight text-stone-100">
+                  {result.title}
+                </h2>
+                <p className="mt-1.5 font-sans text-[14px] leading-relaxed text-stone-300">
+                  {result.summary}
+                </p>
+                {result.recommended_action && (
+                  <p className="mt-3 font-sans text-[13px] text-stone-400">
+                    <span className="text-stone-200 font-medium">recommended —</span>{" "}
+                    {result.recommended_action}
+                  </p>
+                )}
+                {result.evidence.length > 0 && (
+                  <div className="mt-4 space-y-1 border-t border-stone-800/80 pt-3">
+                    {result.evidence.map((ev, i) => (
+                      <p key={i} className="text-[11.5px] text-stone-400">
+                        <span className="text-stone-500">[{ev.source}]</span>{" "}
+                        <span className="text-stone-400">{ev.detail}</span>
+                      </p>
+                    ))}
+                  </div>
+                )}
+                <p className="mt-4 text-[11px] text-stone-600">
+                  share this verdict —{" "}
+                  <span className="text-stone-500">
+                    kairo-01.vercel.app/?package={encodeURIComponent(`${result.package}@${result.version}`)}
+                  </span>
+                </p>
+              </div>
+            )}
+
+            {/* error */}
+            {phase === "error" && errorMsg && (
+              <p className="mt-4 text-red-400/90 animate-[fadein_0.3s_ease-out]">
+                error — {errorMsg}
               </p>
             )}
-            {result.evidence.length > 0 && (
-              <div className="mt-4 border-t border-stone-800 pt-3">
-                <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-stone-500">
-                  evidence
-                </p>
-                <ul className="mt-2 space-y-1">
-                  {result.evidence.map((ev, i) => (
-                    <li key={i} className="font-mono text-xs text-stone-400">
-                      <span className="text-stone-500">[{ev.source}]</span> {ev.detail}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
           </div>
-        )}
+        </div>
+
+        {/* example chips */}
+        <div className="mt-4 flex flex-wrap gap-2">
+          {EXAMPLES.map((ex) => (
+            <button
+              key={ex.label}
+              onClick={() => {
+                setInput(ex.label);
+                runCheck(ex.label);
+              }}
+              title={ex.note}
+              className="rounded-full border border-stone-800 px-3 py-1.5 font-mono text-[11.5px] text-stone-400 transition-all hover:border-stone-600 hover:text-stone-200 active:scale-[0.97]"
+            >
+              {ex.label}
+            </button>
+          ))}
+        </div>
       </section>
 
-      {/* how it decides */}
-      <section className="border-t border-stone-900">
-        <div className="mx-auto max-w-5xl px-6 py-16">
-          <h2 className="text-2xl font-semibold tracking-tight">Six rules, no mercy</h2>
-          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {/* rules */}
+      <section id="rules" className="border-t border-stone-900">
+        <div className="mx-auto max-w-5xl px-6 py-16 sm:py-20">
+          <p className="font-mono text-[11px] tracking-[0.35em] uppercase text-stone-500">the decision</p>
+          <h2 className="mt-4 text-3xl font-semibold tracking-[-0.02em]">Six rules, no mercy</h2>
+          <div className="mt-10 grid gap-x-8 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
             {[
-              ["blocklist", "Known-malicious packages — flatmap-stream and friends — never get through. Ever."],
-              ["publish age", "A package published four minutes ago has had no audit at all. Under five minutes: blocked. Under thirty: warned."],
-              ["lifecycle scripts", "postinstall code runs the moment you install. Kairo flags every lifecycle script before it executes."],
-              ["OSV advisories", "Live queries against the Open Source Vulnerabilities database. Critical and high severity: blocked on sight."],
-              ["provenance", "Critical-infrastructure packages without npm provenance attestation get flagged for manual verification."],
-              ["license", "Proprietary, missing, or copyleft licenses surface before they end up in your dependency tree."],
-            ].map(([title, body]) => (
-              <div key={title} className="rounded-xl border border-stone-800/80 bg-stone-900/40 p-5">
-                <p className="font-mono text-xs uppercase tracking-[0.2em] text-stone-500">{title}</p>
-                <p className="mt-2 text-sm leading-relaxed text-stone-300">{body}</p>
+              ["01", "blocklist", "Known-malicious packages — flatmap-stream and friends — never get through. Ever."],
+              ["02", "publish age", "A package published four minutes ago has had no audit at all. Under five minutes: blocked. Under thirty: warned."],
+              ["03", "lifecycle scripts", "postinstall code runs the moment you install. Every lifecycle script is flagged before it executes."],
+              ["04", "OSV advisories", "Live queries against the Open Source Vulnerabilities database. Critical and high severity: blocked on sight."],
+              ["05", "provenance", "Critical-infrastructure packages without npm provenance attestation are flagged for manual verification."],
+              ["06", "license", "Proprietary, missing, or copyleft licenses surface before they end up in your dependency tree."],
+            ].map(([num, title, body]) => (
+              <div key={num} className="group">
+                <div className="flex items-baseline gap-3">
+                  <span className="font-mono text-[11px] text-stone-600">{num}</span>
+                  <h3 className="font-mono text-[13px] uppercase tracking-[0.18em] text-stone-300">
+                    {title}
+                  </h3>
+                </div>
+                <p className="mt-2.5 pl-8 text-[13.5px] leading-relaxed text-stone-400">
+                  {body}
+                </p>
               </div>
             ))}
           </div>
         </div>
       </section>
 
-      {/* use it */}
-      <section className="border-t border-stone-900">
-        <div className="mx-auto max-w-5xl px-6 py-16">
-          <h2 className="text-2xl font-semibold tracking-tight">Use it from anywhere</h2>
-          <div className="mt-6 rounded-xl border border-stone-800 bg-stone-900/60 p-5 font-mono text-sm leading-loose">
-            <p className="text-stone-500"># the same engine this page uses</p>
-            <p>
-              <span className="text-stone-500">$</span>{" "}
-              <span className="text-stone-200">curl "https://kairo-app.vercel.app/api/check?package=lodash@4.17.21"</span>
-            </p>
+      {/* api */}
+      <section id="api" className="border-t border-stone-900">
+        <div className="mx-auto max-w-5xl px-6 py-16 sm:py-20">
+          <p className="font-mono text-[11px] tracking-[0.35em] uppercase text-stone-500">the api</p>
+          <h2 className="mt-4 text-3xl font-semibold tracking-[-0.02em]">Use it from anywhere</h2>
+          <p className="mt-4 max-w-xl text-[14px] leading-relaxed text-stone-400">
+            The same engine this page uses, one GET away. No key, no signup —
+            point your agent, your CI, or your shell at it.
+          </p>
+          <div className="mt-6 flex items-center gap-3 rounded-xl border border-stone-800 bg-black/50 px-5 py-4">
+            <code className="flex-1 overflow-x-auto whitespace-nowrap font-mono text-[13px] text-stone-300">
+              curl &quot;https://kairo-01.vercel.app/api/check?package=lodash@4.17.21&quot;
+            </code>
+            <button
+              onClick={() => {
+                navigator.clipboard.writeText(
+                  'curl "https://kairo-01.vercel.app/api/check?package=lodash@4.17.21"'
+                );
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1600);
+              }}
+              className="shrink-0 rounded-md border border-stone-700 px-2.5 py-1 font-mono text-[11px] text-stone-400 transition-colors hover:border-stone-500 hover:text-stone-200"
+            >
+              {copied ? "copied ✓" : "copy"}
+            </button>
           </div>
-          <p className="mt-4 text-sm text-stone-400">
+          <p className="mt-6 max-w-xl text-[13.5px] leading-relaxed text-stone-400">
             The Rust engine, CLI, MCP server, and GitHub Action live in{" "}
             <a
               href="https://github.com/GC-WORK11/kairo"
-              className="text-stone-200 underline decoration-stone-600 underline-offset-4 hover:decoration-stone-300"
+              className="text-stone-200 underline decoration-stone-700 underline-offset-4 transition-colors hover:decoration-stone-400"
             >
               the kairo repository
             </a>
-            . The hooks intercept installs inside your agent&apos;s shell before they run —
-            this page is the same decision logic, one port away, reading the same live data.
+            . The hooks intercept installs inside your agent&apos;s shell before they
+            run — this page is the same decision logic, one port away, reading
+            the same live data.
           </p>
         </div>
       </section>
 
       <footer className="border-t border-stone-900">
-        <div className="mx-auto max-w-5xl px-6 py-8 flex flex-wrap items-center justify-between gap-3">
-          <p className="font-mono text-xs text-stone-600">kairo — real-time cloud intelligence for ai coding agents</p>
-          <a href="https://github.com/GC-WORK11/kairo" className="font-mono text-xs text-stone-500 hover:text-stone-300">
-            github.com/GC-WORK11/kairo
-          </a>
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-6 py-8">
+          <p className="font-mono text-[11px] text-stone-600">
+            kairo — real-time cloud intelligence for ai coding agents
+          </p>
+          <p className="font-mono text-[11px] text-stone-700">
+            every verdict on this page is computed live — nothing is staged
+          </p>
         </div>
       </footer>
     </div>
