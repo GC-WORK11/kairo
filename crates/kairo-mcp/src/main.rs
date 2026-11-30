@@ -1195,7 +1195,7 @@ fn handle_tool_call(params: &Value) -> Result<String, String> {
             let ecosystem = args.get("ecosystem").and_then(|v| v.as_str()).unwrap_or("npm");
             let package = args.get("package").and_then(|v| v.as_str()).unwrap_or("");
             let result = handle_blocklist_check(ecosystem, package);
-            record_in_history(tool, args.clone(), Some(result.clone()));
+            record_in_history(tool, serde_json::Value::Object(args.clone()), Some(result.clone()));
             Ok(result)
         }
         "kairo.history" => {

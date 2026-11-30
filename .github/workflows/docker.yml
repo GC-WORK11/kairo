@@ -7,6 +7,10 @@ on:
 
 jobs:
   build:
+    # Pushing to docker hub requires the registry secrets to exist; they do not yet.
+    # Flip the DOCKERHUB_PUSH repo variable to true once secrets.DOCKER_HUB_USERNAME
+    # and secrets.DOCKER_HUB_TOKEN are set, and this job pushes again.
+    if: vars.DOCKERHUB_PUSH == 'true'
     runs-on: ubuntu-latest
 
     steps:
