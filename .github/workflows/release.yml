@@ -32,10 +32,12 @@ jobs:
       # Short messages plus a tail keep compile errors inside the visible part
       # of the job log; the full default output truncates them away.
       - name: Build ${{ matrix.crate }}
+        shell: bash
         run: cargo build --release -p ${{ matrix.crate }} --message-format short 2>&1 | tail -120
 
       # bash exists on every hosted runner, windows included — one step for all three.
       - name: Package binary
+        shell: bash
         run: |
           mkdir -p dist
           BIN="${{ matrix.crate }}"
