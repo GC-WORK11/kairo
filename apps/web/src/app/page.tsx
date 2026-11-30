@@ -397,6 +397,18 @@ export default function Home() {
             run — this page is the same decision logic, one port away, reading
             the same live data.
           </p>
+          <p className="mt-3 max-w-xl text-[13.5px] leading-relaxed text-stone-400">
+            The engine ships as real binaries, built on all three operating systems
+            by the release pipeline —{" "}
+            <a
+              href="https://github.com/GC-WORK11/kairo/releases/latest"
+              className="text-stone-200 underline decoration-stone-700 underline-offset-4 transition-colors hover:decoration-stone-400"
+            >
+              download the cli, server and mcp for linux, macOS or windows
+            </a>
+            . Run the server, point the cli at it, and the verdicts on this page
+            arrive in your own terminal.
+          </p>
         </div>
       </section>
 
