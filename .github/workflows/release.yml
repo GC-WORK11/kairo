@@ -40,11 +40,13 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          BIN="${{ matrix.crate }}"
-          # the cli package ships its binary under the product name: kairo
-          [ "$BIN" = "kairo-cli" ] && BIN="kairo"
+          CRATE="${{ matrix.crate }}"
+          # the cli package ships its binary under the product name: kairo —
+          # the binary is renamed, the tarball keeps the crate name.
+          BIN="$CRATE"
+          if [ "$CRATE" = "kairo-cli" ]; then BIN="kairo"; fi
           cp "target/release/$BIN" dist/ 2>/dev/null || cp "target/release/$BIN.exe" dist/
-          tar -C dist -czf "$BIN-${{ runner.os }}-${{ runner.arch }}.tar.gz" .
+          tar -C dist -czf "$CRATE-${{ runner.os }}-${{ runner.arch }}.tar.gz" .
 
       - name: Upload to release
         uses: softprops/action-gh-release@v2
