@@ -6,8 +6,9 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex};
 use chrono::{DateTime, Utc, Duration};
-use tokio::net::{UnixListener, UnixStream};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+#[cfg(unix)]
+use tokio::net::UnixListener;
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::runtime::Runtime;
 use clap::Parser;
 
@@ -796,37 +797,66 @@ fn run_socket_mode(socket_path: &str, skip_health_check: bool) {
 
     let rt = Runtime::new().expect("Failed to create runtime");
     rt.block_on(async {
-        let listener = UnixListener::bind(&socket_path)
-            .expect("Failed to bind to Unix socket");
-
-        // Set socket permissions to allow client access
+        // Unix sockets do not exist on Windows — there the socket path is
+        // read as a port on loopback, so agents connect the same way on
+        // every operating system.
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            if let Ok(mut perms) = std::fs::metadata(&socket_path).map(|m| m.permissions()) {
-                perms.set_mode(0o666);
-                std::fs::set_permissions(&socket_path, perms).ok();
+            let listener = UnixListener::bind(&socket_path)
+                .expect("Failed to bind to Unix socket");
+            {
+                use std::os::unix::fs::PermissionsExt;
+                if let Ok(mut perms) = std::fs::metadata(&socket_path).map(|m| m.permissions()) {
+                    perms.set_mode(0o666);
+                    std::fs::set_permissions(&socket_path, perms).ok();
+                }
+            }
+            println!("Listening on Unix socket: {}", socket_path.display());
+            loop {
+                match listener.accept().await {
+                    Ok((mut stream, _)) => {
+                        tokio::spawn(async move {
+                            handle_socket_connection(&mut stream).await;
+                        });
+                    }
+                    Err(e) => {
+                        eprintln!("Failed to accept connection: {}", e);
+                    }
+                }
             }
         }
 
-        println!("Listening on Unix socket: {}", socket_path.display());
-
-        loop {
-            match listener.accept().await {
-                Ok((mut stream, _)) => {
-                    tokio::spawn(async move {
-                        handle_socket_connection(&mut stream).await;
-                    });
-                }
-                Err(e) => {
-                    eprintln!("Failed to accept connection: {}", e);
+        #[cfg(not(unix))]
+        {
+            let port: u16 = socket_path
+                .to_string_lossy()
+                .trim()
+                .parse()
+                .expect("on Windows the socket argument is a TCP port number");
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+                .await
+                .expect("Failed to bind TCP listener");
+            println!("Listening on loopback TCP port: {}", port);
+            loop {
+                match listener.accept().await {
+                    Ok((mut stream, _)) => {
+                        tokio::spawn(async move {
+                            handle_socket_connection(&mut stream).await;
+                        });
+                    }
+                    Err(e) => {
+                        eprintln!("Failed to accept connection: {}", e);
+                    }
                 }
             }
         }
     });
 }
 
-async fn handle_socket_connection(stream: &mut UnixStream) {
+async fn handle_socket_connection<S>(stream: &mut S)
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
     let (rd, mut wr) = tokio::io::split(stream);
     let mut reader = tokio::io::BufReader::new(rd);
     let mut line = String::new();
