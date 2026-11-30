@@ -29,23 +29,18 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
+      # Short messages plus a tail keep compile errors inside the visible part
+      # of the job log; the full default output truncates them away.
       - name: Build ${{ matrix.crate }}
-        run: cargo build --release -p ${{ matrix.crate }}
+        run: cargo build --release -p ${{ matrix.crate }} --message-format short 2>&1 | tail -120
 
-      - name: Package binary (unix)
-        if: runner.os != 'Windows'
+      # bash exists on every hosted runner, windows included — one step for all three.
+      - name: Package binary
         run: |
           mkdir -p dist
-          cp target/release/${{ matrix.crate }} dist/
-          tar -C dist -czf ${{ matrix.crate }}-${{ runner.os }}-${{ runner.arch }}.tar.gz ${{ matrix.crate }}
-
-      - name: Package binary (windows)
-        if: runner.os == 'Windows'
-        run: |
-          mkdir dist
-          copy target\release\${{ matrix.crate }}.exe dist\
-          tar -C dist -czf ${{ matrix.crate }}-${{ runner.os }}-${{ runner.arch }}.tar.gz ${{ matrix.crate }}.exe
-        shell: cmd
+          BIN="${{ matrix.crate }}"
+          cp "target/release/$BIN" dist/ 2>/dev/null || cp "target/release/$BIN.exe" dist/
+          tar -C dist -czf "$BIN-${{ runner.os }}-${{ runner.arch }}.tar.gz" .
 
       - name: Upload to release
         uses: softprops/action-gh-release@v2
