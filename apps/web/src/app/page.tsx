@@ -71,6 +71,7 @@ export default function Home() {
   const [scanStep, setScanStep] = useState(0);
   const [result, setResult] = useState<Verdict | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [shareTarget, setShareTarget] = useState("");
   const [copied, setCopied] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -87,6 +88,7 @@ export default function Home() {
     clearTimers();
     setResult(null);
     setErrorMsg(null);
+    setShareTarget(target);
 
     // typing phase — the terminal types the command, honest theater
     const command = `npm install ${target}`;
@@ -124,12 +126,14 @@ export default function Home() {
             setErrorMsg(data.error ?? `check failed (${res.status})`);
             const url = new URL(window.location.href);
             url.searchParams.set("package", target);
+            url.hash = "";
             window.history.replaceState(null, "", url.toString());
           } else {
             setResult(data);
             setPhase("verdict");
             const url = new URL(window.location.href);
             url.searchParams.set("package", target);
+            url.hash = "";
             window.history.replaceState(null, "", url.toString());
           }
         }, wait)
@@ -292,7 +296,7 @@ export default function Home() {
                 <p className="mt-4 text-[12px] text-stone-500">
                   share this verdict —{" "}
                   <span className="text-stone-500">
-                    kairo-01.vercel.app/?package={encodeURIComponent(`${result.package}@${result.version}`)}
+                    kairo-01.vercel.app/?package={encodeURIComponent(shareTarget || `${result.package}@${result.version}`)}
                   </span>
                 </p>
               </div>
