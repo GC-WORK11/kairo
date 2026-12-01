@@ -50,15 +50,10 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Install bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
       - name: Install dependencies
         working-directory: apps/web
-        run: bun install
+        run: npm install
 
       - name: Build
         working-directory: apps/web
-        run: bun run build
+        run: npm run build
