@@ -157,7 +157,14 @@ export default function Home() {
     const param = new URLSearchParams(window.location.search).get("package");
     const specimen = param ?? "lodash@4.17.21";
     if (param) setInput(param);
-    const t = setTimeout(() => runCheck(specimen), 700);
+    const t = setTimeout(() => {
+      // the specimen is a demo for the unengaged visitor. the moment the
+      // person has asked their own question — or is even typing one — the
+      // demo must not fire at all.
+      if (runSeq.current === 0 && !inputRef.current?.value) {
+        runCheck(specimen);
+      }
+    }, 700);
     return () => {
       clearTimeout(t);
       clearTimers();
