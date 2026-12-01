@@ -1643,17 +1643,26 @@ async fn fetch_osv_advisories(
         span.set_attribute(KeyValue::new("version", v.to_string()));
     }
 
+    // OSV /v1/query takes the package as a nested object — flat strings are a
+    // 400, and a 400 here used to mean every lookup silently returned empty.
     #[derive(serde::Serialize)]
-    struct OsvQuery<'a> {
-        package: &'a str,
-        version: Option<&'a str>,
+    struct OsvPackage<'a> {
+        name: &'a str,
         ecosystem: &'a str,
     }
 
+    #[derive(serde::Serialize)]
+    struct OsvQuery<'a> {
+        package: OsvPackage<'a>,
+        version: Option<&'a str>,
+    }
+
     let query = OsvQuery {
-        package: package_name,
+        package: OsvPackage {
+            name: package_name,
+            ecosystem: osv_ecosystem,
+        },
         version,
-        ecosystem: osv_ecosystem,
     };
 
     let resp = client
@@ -1676,12 +1685,16 @@ async fn fetch_osv_advisories(
     struct OsvVuln {
         id: String,
         summary: Option<String>,
-        severity: Option<OsvSeverity>,
-        modified: String,
+        severity: Option<Vec<OsvSeverity>>,
+        database_specific: Option<OsvDatabaseSpecific>,
+        modified: Option<String>,
     }
 
     #[derive(serde::Deserialize)]
     struct OsvSeverity { score: Option<String> }
+
+    #[derive(serde::Deserialize)]
+    struct OsvDatabaseSpecific { severity: Option<String> }
 
     let osv_resp: OsvResponse = resp.json().await.unwrap_or(OsvResponse { vulns: None });
 
@@ -1689,11 +1702,20 @@ async fn fetch_osv_advisories(
         .vulns
         .unwrap_or_default()
         .into_iter()
-        .map(|v| kairo_core::OsvAdvisory {
-            id: v.id,
-            summary: v.summary.unwrap_or_default(),
-            severity: v.severity.and_then(|s| s.score).unwrap_or_else(|| "unknown".to_string()),
-            modified: v.modified,
+        .map(|v| {
+            // the rating a human means by "severity" is database_specific
+            // (HIGH/MODERATE/LOW); the CVSS vector in severity[] is a fallback.
+            let severity = v
+                .database_specific
+                .and_then(|d| d.severity)
+                .or_else(|| v.severity.and_then(|mut entries| entries.pop().and_then(|e| e.score)))
+                .unwrap_or_else(|| "unknown".to_string());
+            kairo_core::OsvAdvisory {
+                id: v.id,
+                summary: v.summary.unwrap_or_default(),
+                severity,
+                modified: v.modified.unwrap_or_default(),
+            }
         })
         .collect();
 
