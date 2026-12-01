@@ -14,6 +14,22 @@ const CRITICAL_PACKAGES: &[&str] = &[
     "minimist",
 ];
 
+/// CVSS-flavored ordering: CRITICAL > HIGH > MEDIUM/MODERATE > LOW > unknown.
+fn severity_rank(severity: &str) -> u8 {
+    let s = severity.to_uppercase();
+    if s.contains("CRITICAL") {
+        4
+    } else if s.contains("HIGH") {
+        3
+    } else if s.contains("MEDIUM") || s.contains("MODERATE") {
+        2
+    } else if s.contains("LOW") {
+        1
+    } else {
+        0
+    }
+}
+
 pub fn decide(_action: &Action, intelligence: &PackageIntelligence) -> Verdict {
     // Rule 1: Hardcoded block list
     let pkg = &intelligence.package;
@@ -100,11 +116,19 @@ pub fn decide(_action: &Action, intelligence: &PackageIntelligence) -> Verdict {
         };
     }
 
-    // Rule 4: OSV advisory check — block CRITICAL/HIGH, warn on others
+    // Rule 4: OSV advisory check — block CRITICAL/HIGH, warn on others.
+    // The worst advisory decides: ordering is not ours to trust, and a HIGH
+    // hiding behind a MODERATE at index 0 is still a HIGH.
     if !intelligence.osv_advisories.is_empty() {
-        let top_advisory = &intelligence.osv_advisories[0];
-        let sev = top_advisory.severity.to_uppercase();
-        let is_critical_high = sev.contains("CRITICAL") || sev.contains("HIGH");
+        let worst = intelligence
+            .osv_advisories
+            .iter()
+            .max_by_key(|a| severity_rank(&a.severity));
+        let top_advisory = worst.unwrap_or(&intelligence.osv_advisories[0]);
+        let is_critical_high = intelligence.osv_advisories.iter().any(|a| {
+            let sev = a.severity.to_uppercase();
+            sev.contains("CRITICAL") || sev.contains("HIGH")
+        });
 
         if is_critical_high {
             return blocked_verdict(
@@ -308,6 +332,31 @@ mod tests {
         let verdict = decide(&action, &intel);
         assert_eq!(verdict.verdict, VerdictType::Block);
         assert!(verdict.title.contains("malicious"));
+    }
+
+    #[test]
+    fn test_high_advisory_blocks_even_when_a_moderate_one_comes_first() {
+        // the lodash@4.17.20 shape: MODERATE at index 0, HIGH behind it.
+        // the worst advisory decides — ordering is not ours to trust.
+        let action = Action::test_package(Ecosystem::npm, "lodash", "4.17.20");
+        let intel = PackageIntelligence::test_package("lodash")
+            .with_advisory("GHSA-29mw-wpgm-hmr9", "MODERATE")
+            .with_advisory("GHSA-35jh-r3h4-6jhm", "HIGH")
+            .with_license("MIT");
+        let verdict = decide(&action, &intel);
+        assert_eq!(verdict.verdict, VerdictType::Block);
+        assert!(verdict.summary.contains("GHSA-35jh-r3h4-6jhm"));
+    }
+
+    #[test]
+    fn test_moderate_only_advisories_warn_not_block() {
+        let action = Action::test_package(Ecosystem::npm, "lodash", "4.17.20");
+        let intel = PackageIntelligence::test_package("lodash")
+            .with_advisory("GHSA-xxjr-mmjv-4gpg", "MODERATE")
+            .with_license("MIT");
+        let verdict = decide(&action, &intel);
+        assert_eq!(verdict.verdict, VerdictType::Warn);
+        assert!(verdict.summary.contains("GHSA-xxjr-mmjv-4gpg"));
     }
 
     #[test]
