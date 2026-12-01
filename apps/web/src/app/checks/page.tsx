@@ -91,9 +91,14 @@ export default function ChecksPage() {
         </div>
       ) : error && checks.length === 0 ? (
         <div className="flex items-center justify-center h-64">
-          <div className="text-center text-red-500">
-            <p className="font-medium">Failed to load audit</p>
-            <p className="text-sm mt-1">{error}</p>
+          <div className="text-center max-w-md">
+            <p className="font-medium text-stone-700">No kairo server answered</p>
+            <p className="text-sm mt-2 text-stone-500 leading-relaxed">
+              This console reads the audit trail from a kairo server running on
+              your own machine at <span className="font-mono text-stone-600">127.0.0.1:8080</span>.
+              Start one and this page fills itself in.
+            </p>
+            <p className="text-xs mt-3 text-stone-400 font-mono">{error}</p>
           </div>
         </div>
       ) : (
