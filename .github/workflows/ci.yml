@@ -57,6 +57,8 @@ jobs:
       - name: Build
         working-directory: apps/web
         run: |
-          npm run build; code=$?
+          set +e
+          npm run build
+          code=$?
           echo "BUILD-EXIT-CODE-IS: $code"
           exit $code
