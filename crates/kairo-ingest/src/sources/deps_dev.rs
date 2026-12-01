@@ -66,7 +66,11 @@ impl IntelligenceSource for DepsDevSource {
         "deps_dev"
     }
 
-    async fn fetch(&self, package: &str, ecosystem: &str) -> Result<Vec<RawAdvisory>, Box<dyn Error + Send + Sync>> {
+    async fn fetch(
+        &self,
+        package: &str,
+        ecosystem: &str,
+    ) -> Result<Vec<RawAdvisory>, Box<dyn Error + Send + Sync>> {
         let deps_ecosystem = match ecosystem {
             "npm" | "pnpm" | "yarn" | "bun" => "npm",
             "pip" => "pypi",
@@ -89,7 +93,9 @@ impl IntelligenceSource for DepsDevSource {
             return Ok(vec![]);
         }
 
-        let vulns: DepsDevVulns = resp.json().await.unwrap_or(DepsDevVulns { vulnerabilities: None });
+        let vulns: DepsDevVulns = resp.json().await.unwrap_or(DepsDevVulns {
+            vulnerabilities: None,
+        });
 
         let advisories: Vec<RawAdvisory> = vulns
             .vulnerabilities

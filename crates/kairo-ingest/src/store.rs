@@ -94,7 +94,8 @@ impl IntelligenceStore {
         ecosystem: &str,
         advisories: Vec<RawAdvisory>,
     ) {
-        self.set_advisories(package, ecosystem, advisories, self.default_ttl_seconds).await;
+        self.set_advisories(package, ecosystem, advisories, self.default_ttl_seconds)
+            .await;
     }
 
     pub async fn is_cached(&self, package: &str, ecosystem: &str) -> bool {
@@ -116,7 +117,8 @@ impl IntelligenceStore {
     ) -> Result<Vec<RawAdvisory>, Box<dyn std::error::Error + Send + Sync>> {
         let advisories = source.fetch(package, ecosystem).await?;
 
-        self.set_advisories_default_ttl(package, ecosystem, advisories.clone()).await;
+        self.set_advisories_default_ttl(package, ecosystem, advisories.clone())
+            .await;
 
         Ok(advisories)
     }

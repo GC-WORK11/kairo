@@ -1,7 +1,7 @@
 use clap::{Parser, Subcommand};
 use kairo_ingest::{
-    GithubAdvisoriesSource, IntelligenceSource, IntelligenceStore, NpmRegistrySource,
-    OsvSource, DepsDevSource,
+    DepsDevSource, GithubAdvisoriesSource, IntelligenceSource, IntelligenceStore,
+    NpmRegistrySource, OsvSource,
 };
 use std::env;
 
@@ -44,7 +44,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
 
     let store = IntelligenceStore::new(cli.cache_max_entries, cli.cache_ttl);
-    println!("Cache: max_entries={}, ttl={}s", cli.cache_max_entries, cli.cache_ttl);
+    println!(
+        "Cache: max_entries={}, ttl={}s",
+        cli.cache_max_entries, cli.cache_ttl
+    );
 
     let gh_token = env::var("GITHUB_TOKEN").ok();
 
@@ -84,11 +87,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
 
             // Cache results
-            store.set_advisories(&package, &ecosystem, all, cli.cache_ttl).await;
+            store
+                .set_advisories(&package, &ecosystem, all, cli.cache_ttl)
+                .await;
             println!("\nCached results for {} seconds.", cli.cache_ttl);
         }
         Commands::Worker { interval } => {
-            println!("Starting intelligence worker (refresh every {}s)...", interval);
+            println!(
+                "Starting intelligence worker (refresh every {}s)...",
+                interval
+            );
             loop {
                 println!("[{}] Refresh cycle started", chrono::Utc::now());
                 let stats = store.cache_stats().await;

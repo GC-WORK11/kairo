@@ -62,7 +62,11 @@ impl IntelligenceSource for GithubAdvisoriesSource {
         "github_advisories"
     }
 
-    async fn fetch(&self, package: &str, ecosystem: &str) -> Result<Vec<RawAdvisory>, Box<dyn Error + Send + Sync>> {
+    async fn fetch(
+        &self,
+        package: &str,
+        ecosystem: &str,
+    ) -> Result<Vec<RawAdvisory>, Box<dyn Error + Send + Sync>> {
         let gh_ecosystem = match ecosystem {
             "npm" | "pnpm" | "yarn" | "bun" => "NPM",
             "pip" => "PIP",
@@ -115,7 +119,9 @@ impl IntelligenceSource for GithubAdvisoriesSource {
                     severity: a.advisory.severity.clone(),
                     summary: a.advisory.description?,
                     details: None,
-                    references: a.advisory.references
+                    references: a
+                        .advisory
+                        .references
                         .unwrap_or_default()
                         .into_iter()
                         .filter_map(|r| r.url)

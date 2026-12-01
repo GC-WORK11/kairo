@@ -117,16 +117,21 @@ impl Action {
         Action {
             action_type: ActionType::PackageInstall,
             ecosystem,
-            command: format!("{} add {}@{}", match ecosystem {
-                Ecosystem::npm => "npm",
-                Ecosystem::pnpm => "pnpm",
-                Ecosystem::yarn => "yarn",
-                Ecosystem::bun => "bun",
-                Ecosystem::pip => "pip",
-                Ecosystem::cargo => "cargo",
-                Ecosystem::go => "go",
-                Ecosystem::docker => "docker",
-            }, package, version),
+            command: format!(
+                "{} add {}@{}",
+                match ecosystem {
+                    Ecosystem::npm => "npm",
+                    Ecosystem::pnpm => "pnpm",
+                    Ecosystem::yarn => "yarn",
+                    Ecosystem::bun => "bun",
+                    Ecosystem::pip => "pip",
+                    Ecosystem::cargo => "cargo",
+                    Ecosystem::go => "go",
+                    Ecosystem::docker => "docker",
+                },
+                package,
+                version
+            ),
             package: Some(package.to_string()),
             version: Some(version.to_string()),
             repo_context: RepoContext {

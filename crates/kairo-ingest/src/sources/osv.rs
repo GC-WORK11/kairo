@@ -52,7 +52,11 @@ impl IntelligenceSource for OsvSource {
         "osv"
     }
 
-    async fn fetch(&self, package: &str, ecosystem: &str) -> Result<Vec<RawAdvisory>, Box<dyn Error + Send + Sync>> {
+    async fn fetch(
+        &self,
+        package: &str,
+        ecosystem: &str,
+    ) -> Result<Vec<RawAdvisory>, Box<dyn Error + Send + Sync>> {
         let osv_ecosystem = match ecosystem {
             "npm" | "pnpm" | "yarn" | "bun" => "npm",
             "pip" => "PyPI",
@@ -94,7 +98,8 @@ impl IntelligenceSource for OsvSource {
                 severity: v.severity.and_then(|s| s.score),
                 summary: v.summary.unwrap_or_default(),
                 details: v.details,
-                references: v.references
+                references: v
+                    .references
                     .unwrap_or_default()
                     .into_iter()
                     .filter_map(|r| r.url)
@@ -102,7 +107,8 @@ impl IntelligenceSource for OsvSource {
                 modified: v.modified,
                 published: v.published,
                 withdrawn: v.withdrawn,
-                vulnerable_versions: v.database_specific
+                vulnerable_versions: v
+                    .database_specific
                     .as_ref()
                     .and_then(|d| d.get("database_specific"))
                     .and_then(|ds| ds.get("ranges"))

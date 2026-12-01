@@ -1,3 +1,5 @@
+use chrono::{DateTime, Duration, Utc};
+use clap::Parser;
 use kairo_core::{Action, ActionType, Ecosystem, RepoContext, Verdict};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -5,12 +7,10 @@ use serde_json::{Map, Value};
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex};
-use chrono::{DateTime, Utc, Duration};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt};
 #[cfg(unix)]
 use tokio::net::UnixListener;
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::runtime::Runtime;
-use clap::Parser;
 
 const HISTORY_MAX_SIZE: usize = 50;
 
@@ -40,7 +40,8 @@ impl SessionHistory {
     }
 }
 
-static SESSION_HISTORY: LazyLock<Mutex<SessionHistory>> = LazyLock::new(|| Mutex::new(SessionHistory::default()));
+static SESSION_HISTORY: LazyLock<Mutex<SessionHistory>> =
+    LazyLock::new(|| Mutex::new(SessionHistory::default()));
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct McpConfig {
@@ -314,11 +315,14 @@ fn make_explain_verdict_schema() -> Value {
     {
         let mut m = Map::new();
         m.insert("type".to_string(), Value::String("string".to_string()));
-        m.insert("enum".to_string(), Value::Array(vec![
-            Value::String("Block".to_string()),
-            Value::String("Warn".to_string()),
-            Value::String("Allow".to_string()),
-        ]));
+        m.insert(
+            "enum".to_string(),
+            Value::Array(vec![
+                Value::String("Block".to_string()),
+                Value::String("Warn".to_string()),
+                Value::String("Allow".to_string()),
+            ]),
+        );
         props.insert("verdict".to_string(), Value::Object(m));
     }
     {
@@ -379,7 +383,10 @@ fn make_search_packages_schema() -> Value {
     {
         let mut m = Map::new();
         m.insert("type".to_string(), Value::String("string".to_string()));
-        m.insert("description".to_string(), Value::String("Search query (package name or keywords)".to_string()));
+        m.insert(
+            "description".to_string(),
+            Value::String("Search query (package name or keywords)".to_string()),
+        );
         props.insert("query".to_string(), Value::Object(m));
     }
     {
@@ -540,7 +547,10 @@ fn make_blocklist_add_schema() -> Value {
     {
         let mut m = Map::new();
         m.insert("type".to_string(), Value::String("string".to_string()));
-        m.insert("description".to_string(), Value::String("Optional reason for blocking".to_string()));
+        m.insert(
+            "description".to_string(),
+            Value::String("Optional reason for blocking".to_string()),
+        );
         props.insert("reason".to_string(), Value::Object(m));
     }
     schema.insert("properties".to_string(), Value::Object(props));
@@ -802,8 +812,7 @@ fn run_socket_mode(socket_path: &str, skip_health_check: bool) {
         // every operating system.
         #[cfg(unix)]
         {
-            let listener = UnixListener::bind(&socket_path)
-                .expect("Failed to bind to Unix socket");
+            let listener = UnixListener::bind(&socket_path).expect("Failed to bind to Unix socket");
             {
                 use std::os::unix::fs::PermissionsExt;
                 if let Ok(mut perms) = std::fs::metadata(&socket_path).map(|m| m.permissions()) {
@@ -1057,7 +1066,10 @@ fn handle_tool_call(params: &Value) -> Result<String, String> {
                 .unwrap_or("npm");
             let ecosystem = Ecosystem::from_str(ecosystem_str).unwrap_or(Ecosystem::npm);
             let package = args.get("package").and_then(|v| v.as_str()).unwrap_or("");
-            let version = args.get("version").and_then(|v| v.as_str()).unwrap_or("latest");
+            let version = args
+                .get("version")
+                .and_then(|v| v.as_str())
+                .unwrap_or("latest");
 
             let action = Action {
                 action_type: ActionType::PackageInstall,
@@ -1089,29 +1101,38 @@ fn handle_tool_call(params: &Value) -> Result<String, String> {
                 None => return Err("packages array is required".to_string()),
             };
 
-            let actions: Result<Vec<Action>, String> = packages.iter().map(|pkg| {
-                let ecosystem_str = pkg.get("ecosystem").and_then(|v| v.as_str()).unwrap_or("npm");
-                let ecosystem = Ecosystem::from_str(ecosystem_str).unwrap_or(Ecosystem::npm);
-                let name = pkg.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                let version = pkg.get("version").and_then(|v| v.as_str()).unwrap_or("latest");
+            let actions: Result<Vec<Action>, String> = packages
+                .iter()
+                .map(|pkg| {
+                    let ecosystem_str = pkg
+                        .get("ecosystem")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("npm");
+                    let ecosystem = Ecosystem::from_str(ecosystem_str).unwrap_or(Ecosystem::npm);
+                    let name = pkg.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                    let version = pkg
+                        .get("version")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("latest");
 
-                if name.is_empty() {
-                    return Err("package name is required".to_string());
-                }
+                    if name.is_empty() {
+                        return Err("package name is required".to_string());
+                    }
 
-                Ok(Action {
-                    action_type: ActionType::PackageInstall,
-                    ecosystem,
-                    command: format!("{} add {}@{}", ecosystem_str, name, version),
-                    package: Some(name.to_string()),
-                    version: Some(version.to_string()),
-                    repo_context: RepoContext {
-                        framework: None,
-                        has_database: false,
-                        has_ci: false,
-                    },
+                    Ok(Action {
+                        action_type: ActionType::PackageInstall,
+                        ecosystem,
+                        command: format!("{} add {}@{}", ecosystem_str, name, version),
+                        package: Some(name.to_string()),
+                        version: Some(version.to_string()),
+                        repo_context: RepoContext {
+                            framework: None,
+                            has_database: false,
+                            has_ci: false,
+                        },
+                    })
                 })
-            }).collect();
+                .collect();
 
             let actions = actions?;
 
@@ -1122,7 +1143,8 @@ fn handle_tool_call(params: &Value) -> Result<String, String> {
                 .block_on(call_decide_batch(&client, actions))?;
 
             let formatted: Vec<String> = verdicts.iter().map(format_verdict).collect();
-            let result = serde_json::to_string_pretty(&formatted).unwrap_or_else(|_| "[]".to_string());
+            let result =
+                serde_json::to_string_pretty(&formatted).unwrap_or_else(|_| "[]".to_string());
             record_in_history(tool, Value::Object(args.clone()), Some(result.clone()));
             Ok(result)
         }
@@ -1152,7 +1174,10 @@ fn handle_tool_call(params: &Value) -> Result<String, String> {
             Ok(format_verdict(&verdict))
         }
         "kairo.get_safe_version" => {
-            let ecosystem = args.get("ecosystem").and_then(|v| v.as_str()).unwrap_or("npm");
+            let ecosystem = args
+                .get("ecosystem")
+                .and_then(|v| v.as_str())
+                .unwrap_or("npm");
             let package = args.get("package").and_then(|v| v.as_str()).unwrap_or("");
 
             let rt = Runtime::new().map_err(|e| format!("tokio runtime error: {}", e))?;
@@ -1160,19 +1185,32 @@ fn handle_tool_call(params: &Value) -> Result<String, String> {
             Ok(result)
         }
         "kairo.explain_verdict" => {
-            let verdict_str = args.get("verdict").and_then(|v| v.as_str()).unwrap_or("Allow");
+            let verdict_str = args
+                .get("verdict")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Allow");
             let risk_score = args.get("risk_score").and_then(|v| v.as_u64()).unwrap_or(0) as u8;
             let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("");
             let summary = args.get("summary").and_then(|v| v.as_str()).unwrap_or("");
             let recommended_action = args.get("recommended_action").and_then(|v| v.as_str());
-            let evidence = args.get("evidence").and_then(|v| v.as_array()).map(|arr| {
-                arr.iter().filter_map(|e| {
-                    let evidence_type = e.get("type")?.as_str()?.to_string();
-                    let source = e.get("source")?.as_str()?.to_string();
-                    let detail = e.get("detail")?.as_str()?.to_string();
-                    Some(kairo_core::Evidence { evidence_type, source, detail })
-                }).collect()
-            }).unwrap_or_default();
+            let evidence = args
+                .get("evidence")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|e| {
+                            let evidence_type = e.get("type")?.as_str()?.to_string();
+                            let source = e.get("source")?.as_str()?.to_string();
+                            let detail = e.get("detail")?.as_str()?.to_string();
+                            Some(kairo_core::Evidence {
+                                evidence_type,
+                                source,
+                                detail,
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
 
             let verdict = Verdict {
                 verdict: parse_verdict_type(verdict_str),
@@ -1188,7 +1226,10 @@ fn handle_tool_call(params: &Value) -> Result<String, String> {
         }
         "kairo.search_packages" => {
             let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
-            let ecosystem = args.get("ecosystem").and_then(|v| v.as_str()).unwrap_or("npm");
+            let ecosystem = args
+                .get("ecosystem")
+                .and_then(|v| v.as_str())
+                .unwrap_or("npm");
 
             let rt = Runtime::new().map_err(|e| format!("tokio runtime error: {}", e))?;
             let result = rt.block_on(search_packages(&client, query, ecosystem))?;
@@ -1204,33 +1245,40 @@ fn handle_tool_call(params: &Value) -> Result<String, String> {
             let result = rt.block_on(check_health(&client))?;
             Ok(result)
         }
-        "kairo.trust_list" => {
-            Ok(handle_trust_list())
-        }
+        "kairo.trust_list" => Ok(handle_trust_list()),
         "kairo.trust_add" => {
-            let ecosystem = args.get("ecosystem").and_then(|v| v.as_str()).unwrap_or("npm");
+            let ecosystem = args
+                .get("ecosystem")
+                .and_then(|v| v.as_str())
+                .unwrap_or("npm");
             let package = args.get("package").and_then(|v| v.as_str()).unwrap_or("");
             handle_trust_add(ecosystem, package)
         }
-        "kairo.blocklist_list" => {
-            Ok(handle_blocklist_list())
-        }
+        "kairo.blocklist_list" => Ok(handle_blocklist_list()),
         "kairo.blocklist_add" => {
-            let ecosystem = args.get("ecosystem").and_then(|v| v.as_str()).unwrap_or("npm");
+            let ecosystem = args
+                .get("ecosystem")
+                .and_then(|v| v.as_str())
+                .unwrap_or("npm");
             let package = args.get("package").and_then(|v| v.as_str()).unwrap_or("");
             let reason = args.get("reason").and_then(|v| v.as_str());
             handle_blocklist_add(ecosystem, package, reason)
         }
         "kairo.blocklist_check" => {
-            let ecosystem = args.get("ecosystem").and_then(|v| v.as_str()).unwrap_or("npm");
+            let ecosystem = args
+                .get("ecosystem")
+                .and_then(|v| v.as_str())
+                .unwrap_or("npm");
             let package = args.get("package").and_then(|v| v.as_str()).unwrap_or("");
             let result = handle_blocklist_check(ecosystem, package);
-            record_in_history(tool, serde_json::Value::Object(args.clone()), Some(result.clone()));
+            record_in_history(
+                tool,
+                serde_json::Value::Object(args.clone()),
+                Some(result.clone()),
+            );
             Ok(result)
         }
-        "kairo.history" => {
-            Ok(handle_history())
-        }
+        "kairo.history" => Ok(handle_history()),
         // Aliases
         "kairo.check" | "kairo.install" => {
             // Alias for kairo.check_package, defaults to npm ecosystem
@@ -1240,7 +1288,10 @@ fn handle_tool_call(params: &Value) -> Result<String, String> {
                 .unwrap_or("npm");
             let ecosystem = Ecosystem::from_str(ecosystem_str).unwrap_or(Ecosystem::npm);
             let package = args.get("package").and_then(|v| v.as_str()).unwrap_or("");
-            let version = args.get("version").and_then(|v| v.as_str()).unwrap_or("latest");
+            let version = args
+                .get("version")
+                .and_then(|v| v.as_str())
+                .unwrap_or("latest");
 
             let action = Action {
                 action_type: ActionType::PackageInstall,
@@ -1270,25 +1321,39 @@ fn handle_tool_call(params: &Value) -> Result<String, String> {
         }
         "kairo.help" => {
             // Returns usage info when no args, or explanation if args provided
-            let has_args = !args.is_empty() && args.keys().any(|k| {
-                matches!(args.get(k), Some(serde_json::Value::String(s)) if !s.is_empty())
-                    || args.get(k).map(|v| !v.is_null()).unwrap_or(false)
-            });
+            let has_args = !args.is_empty()
+                && args.keys().any(|k| {
+                    matches!(args.get(k), Some(serde_json::Value::String(s)) if !s.is_empty())
+                        || args.get(k).map(|v| !v.is_null()).unwrap_or(false)
+                });
             if has_args {
                 // Forward to explain_verdict logic
-                let verdict_str = args.get("verdict").and_then(|v| v.as_str()).unwrap_or("Allow");
+                let verdict_str = args
+                    .get("verdict")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Allow");
                 let risk_score = args.get("risk_score").and_then(|v| v.as_u64()).unwrap_or(0) as u8;
                 let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("");
                 let summary = args.get("summary").and_then(|v| v.as_str()).unwrap_or("");
                 let recommended_action = args.get("recommended_action").and_then(|v| v.as_str());
-                let evidence = args.get("evidence").and_then(|v| v.as_array()).map(|arr| {
-                    arr.iter().filter_map(|e| {
-                        let evidence_type = e.get("type")?.as_str()?.to_string();
-                        let source = e.get("source")?.as_str()?.to_string();
-                        let detail = e.get("detail")?.as_str()?.to_string();
-                        Some(kairo_core::Evidence { evidence_type, source, detail })
-                    }).collect()
-                }).unwrap_or_default();
+                let evidence = args
+                    .get("evidence")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|e| {
+                                let evidence_type = e.get("type")?.as_str()?.to_string();
+                                let source = e.get("source")?.as_str()?.to_string();
+                                let detail = e.get("detail")?.as_str()?.to_string();
+                                Some(kairo_core::Evidence {
+                                    evidence_type,
+                                    source,
+                                    detail,
+                                })
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
 
                 let verdict = Verdict {
                     verdict: parse_verdict_type(verdict_str),
@@ -1338,7 +1403,8 @@ Examples:
   kairo.check package="express" version="4.18.0"
   kairo.install ecosystem="pnpm" package="react" version="18.2.0"
   kairo.health
-  kairo.help verdict="Block" risk_score=85 title="Malicious package" summary="Confirmed malware"#.to_string())
+  kairo.help verdict="Block" risk_score=85 title="Malicious package" summary="Confirmed malware"#
+                    .to_string())
             }
         }
         _ => Err(format!("Unknown tool: {}", tool)),
@@ -1412,12 +1478,12 @@ fn parse_package_version(input: &str, version_sep: char) -> (String, Option<Stri
 
 async fn call_decide(client: &Client, action: Action) -> Result<Verdict, String> {
     let url = get_configured_url("/v1/decide");
-    let resp = client
-        .post(&url)
-        .json(&action)
-        .send()
-        .await
-        .map_err(|e| format!("Failed to connect to Kairo server at {}. Is the server running? {}", url, e))?;
+    let resp = client.post(&url).json(&action).send().await.map_err(|e| {
+        format!(
+            "Failed to connect to Kairo server at {}. Is the server running? {}",
+            url, e
+        )
+    })?;
 
     if !resp.status().is_success() {
         return Err(format!("Kairo server returned {}", resp.status()));
@@ -1432,12 +1498,12 @@ async fn call_decide(client: &Client, action: Action) -> Result<Verdict, String>
 
 async fn call_decide_batch(client: &Client, actions: Vec<Action>) -> Result<Vec<Verdict>, String> {
     let url = get_configured_url("/v1/decide/batch");
-    let resp = client
-        .post(&url)
-        .json(&actions)
-        .send()
-        .await
-        .map_err(|e| format!("Failed to connect to Kairo server at {}. Is the server running? {}", url, e))?;
+    let resp = client.post(&url).json(&actions).send().await.map_err(|e| {
+        format!(
+            "Failed to connect to Kairo server at {}. Is the server running? {}",
+            url, e
+        )
+    })?;
 
     if !resp.status().is_success() {
         return Err(format!("Kairo server returned {}", resp.status()));
@@ -1457,26 +1523,23 @@ async fn check_health(client: &Client) -> Result<String, String> {
 
 async fn check_health_with_url(client: &Client, url: &str) -> Result<String, String> {
     let start = std::time::Instant::now();
-    let resp = client
-        .get(url)
-        .send()
-        .await;
+    let resp = client.get(url).send().await;
 
     let latency_ms = start.elapsed().as_millis() as u64;
 
     match resp {
-        Ok(r) if r.status().is_success() => {
-            Ok(serde_json::json!({
-                "status": "ok",
-                "server_reachable": true,
-                "latency_ms": latency_ms
-            }).to_string())
-        }
+        Ok(r) if r.status().is_success() => Ok(serde_json::json!({
+            "status": "ok",
+            "server_reachable": true,
+            "latency_ms": latency_ms
+        })
+        .to_string()),
         Ok(_) => Ok(serde_json::json!({
             "status": "error",
             "server_reachable": false,
             "error": "connection refused"
-        }).to_string()),
+        })
+        .to_string()),
         Err(e) => {
             let err_msg = if e.is_connect() || e.is_timeout() {
                 "connection refused".to_string()
@@ -1487,7 +1550,8 @@ async fn check_health_with_url(client: &Client, url: &str) -> Result<String, Str
                 "status": "error",
                 "server_reachable": false,
                 "error": err_msg
-            }).to_string())
+            })
+            .to_string())
         }
     }
 }
@@ -1603,38 +1667,37 @@ async fn run_diagnostics(client: &Client) -> Result<String, String> {
     {
         let trust_path = get_trust_path();
         match std::fs::metadata(&trust_path) {
-            Ok(meta) if meta.is_file() => {
-                match std::fs::read_to_string(&trust_path) {
-                    Ok(content) => {
-                        match serde_json::from_str::<TrustStore>(&content) {
-                            Ok(store) => {
-                                results.push(DiagnosticResult {
-                                    name: "trust_store".to_string(),
-                                    status: "ok".to_string(),
-                                    latency_ms: None,
-                                    message: Some(format!("Trust store accessible with {} entries", store.packages.len())),
-                                });
-                            }
-                            Err(e) => {
-                                results.push(DiagnosticResult {
-                                    name: "trust_store".to_string(),
-                                    status: "warning".to_string(),
-                                    latency_ms: None,
-                                    message: Some(format!("Trust store file is not valid JSON: {}", e)),
-                                });
-                            }
-                        }
+            Ok(meta) if meta.is_file() => match std::fs::read_to_string(&trust_path) {
+                Ok(content) => match serde_json::from_str::<TrustStore>(&content) {
+                    Ok(store) => {
+                        results.push(DiagnosticResult {
+                            name: "trust_store".to_string(),
+                            status: "ok".to_string(),
+                            latency_ms: None,
+                            message: Some(format!(
+                                "Trust store accessible with {} entries",
+                                store.packages.len()
+                            )),
+                        });
                     }
                     Err(e) => {
                         results.push(DiagnosticResult {
                             name: "trust_store".to_string(),
-                            status: "error".to_string(),
+                            status: "warning".to_string(),
                             latency_ms: None,
-                            message: Some(format!("Cannot read trust store: {}", e)),
+                            message: Some(format!("Trust store file is not valid JSON: {}", e)),
                         });
                     }
+                },
+                Err(e) => {
+                    results.push(DiagnosticResult {
+                        name: "trust_store".to_string(),
+                        status: "error".to_string(),
+                        latency_ms: None,
+                        message: Some(format!("Cannot read trust store: {}", e)),
+                    });
                 }
-            }
+            },
             Ok(_) => {
                 results.push(DiagnosticResult {
                     name: "trust_store".to_string(),
@@ -1648,7 +1711,10 @@ async fn run_diagnostics(client: &Client) -> Result<String, String> {
                     name: "trust_store".to_string(),
                     status: "warning".to_string(),
                     latency_ms: None,
-                    message: Some("Trust store file does not exist yet (will be created on first trust_add)".to_string()),
+                    message: Some(
+                        "Trust store file does not exist yet (will be created on first trust_add)"
+                            .to_string(),
+                    ),
                 });
             }
             Err(e) => {
@@ -1666,38 +1732,37 @@ async fn run_diagnostics(client: &Client) -> Result<String, String> {
     {
         let blocklist_path = get_blocklist_path();
         match std::fs::metadata(&blocklist_path) {
-            Ok(meta) if meta.is_file() => {
-                match std::fs::read_to_string(&blocklist_path) {
-                    Ok(content) => {
-                        match serde_json::from_str::<BlocklistStore>(&content) {
-                            Ok(store) => {
-                                results.push(DiagnosticResult {
-                                    name: "blocklist".to_string(),
-                                    status: "ok".to_string(),
-                                    latency_ms: None,
-                                    message: Some(format!("Blocklist accessible with {} entries", store.packages.len())),
-                                });
-                            }
-                            Err(e) => {
-                                results.push(DiagnosticResult {
-                                    name: "blocklist".to_string(),
-                                    status: "warning".to_string(),
-                                    latency_ms: None,
-                                    message: Some(format!("Blocklist file is not valid JSON: {}", e)),
-                                });
-                            }
-                        }
+            Ok(meta) if meta.is_file() => match std::fs::read_to_string(&blocklist_path) {
+                Ok(content) => match serde_json::from_str::<BlocklistStore>(&content) {
+                    Ok(store) => {
+                        results.push(DiagnosticResult {
+                            name: "blocklist".to_string(),
+                            status: "ok".to_string(),
+                            latency_ms: None,
+                            message: Some(format!(
+                                "Blocklist accessible with {} entries",
+                                store.packages.len()
+                            )),
+                        });
                     }
                     Err(e) => {
                         results.push(DiagnosticResult {
                             name: "blocklist".to_string(),
-                            status: "error".to_string(),
+                            status: "warning".to_string(),
                             latency_ms: None,
-                            message: Some(format!("Cannot read blocklist: {}", e)),
+                            message: Some(format!("Blocklist file is not valid JSON: {}", e)),
                         });
                     }
+                },
+                Err(e) => {
+                    results.push(DiagnosticResult {
+                        name: "blocklist".to_string(),
+                        status: "error".to_string(),
+                        latency_ms: None,
+                        message: Some(format!("Cannot read blocklist: {}", e)),
+                    });
                 }
-            }
+            },
             Ok(_) => {
                 results.push(DiagnosticResult {
                     name: "blocklist".to_string(),
@@ -1729,39 +1794,35 @@ async fn run_diagnostics(client: &Client) -> Result<String, String> {
     {
         let config_path = get_config_path();
         match std::fs::metadata(&config_path) {
-            Ok(meta) if meta.is_file() => {
-                match std::fs::read_to_string(&config_path) {
-                    Ok(content) => {
-                        match serde_yaml::from_str::<McpConfig>(&content) {
-                            Ok(config) => {
-                                let api_url = config.api_url.unwrap_or_else(|| "not set".to_string());
-                                results.push(DiagnosticResult {
-                                    name: "config_file".to_string(),
-                                    status: "ok".to_string(),
-                                    latency_ms: None,
-                                    message: Some(format!("Config file valid, api_url: {}", api_url)),
-                                });
-                            }
-                            Err(e) => {
-                                results.push(DiagnosticResult {
-                                    name: "config_file".to_string(),
-                                    status: "error".to_string(),
-                                    latency_ms: None,
-                                    message: Some(format!("Config file is not valid YAML: {}", e)),
-                                });
-                            }
-                        }
+            Ok(meta) if meta.is_file() => match std::fs::read_to_string(&config_path) {
+                Ok(content) => match serde_yaml::from_str::<McpConfig>(&content) {
+                    Ok(config) => {
+                        let api_url = config.api_url.unwrap_or_else(|| "not set".to_string());
+                        results.push(DiagnosticResult {
+                            name: "config_file".to_string(),
+                            status: "ok".to_string(),
+                            latency_ms: None,
+                            message: Some(format!("Config file valid, api_url: {}", api_url)),
+                        });
                     }
                     Err(e) => {
                         results.push(DiagnosticResult {
                             name: "config_file".to_string(),
                             status: "error".to_string(),
                             latency_ms: None,
-                            message: Some(format!("Cannot read config file: {}", e)),
+                            message: Some(format!("Config file is not valid YAML: {}", e)),
                         });
                     }
+                },
+                Err(e) => {
+                    results.push(DiagnosticResult {
+                        name: "config_file".to_string(),
+                        status: "error".to_string(),
+                        latency_ms: None,
+                        message: Some(format!("Cannot read config file: {}", e)),
+                    });
                 }
-            }
+            },
             Ok(_) => {
                 results.push(DiagnosticResult {
                     name: "config_file".to_string(),
@@ -1775,7 +1836,10 @@ async fn run_diagnostics(client: &Client) -> Result<String, String> {
                     name: "config_file".to_string(),
                     status: "info".to_string(),
                     latency_ms: None,
-                    message: Some("Config file does not exist (using defaults or KAIR0_API_URL env var)".to_string()),
+                    message: Some(
+                        "Config file does not exist (using defaults or KAIR0_API_URL env var)"
+                            .to_string(),
+                    ),
                 });
             }
             Err(e) => {
@@ -1791,7 +1855,10 @@ async fn run_diagnostics(client: &Client) -> Result<String, String> {
 
     let total_ms = start_total.elapsed().as_millis() as u64;
     let ok_count = results.iter().filter(|r| r.status == "ok").count();
-    let warn_count = results.iter().filter(|r| r.status == "warning" || r.status == "info").count();
+    let warn_count = results
+        .iter()
+        .filter(|r| r.status == "warning" || r.status == "info")
+        .count();
     let error_count = results.iter().filter(|r| r.status == "error").count();
 
     let overall_status = if error_count > 0 {
@@ -1865,7 +1932,10 @@ fn explain_evidence(e: &kairo_core::Evidence) -> String {
         _ => &format!("Evidence of type '{}' was detected.", e.evidence_type),
     };
 
-    format!("{} Source: {}. Detail: {}", type_explanation, e.source, e.detail)
+    format!(
+        "{} Source: {}. Detail: {}",
+        type_explanation, e.source, e.detail
+    )
 }
 
 fn get_actionable_advice(v: &Verdict) -> String {
@@ -1995,40 +2065,66 @@ struct VersionInfo {
     published: DateTime<Utc>,
 }
 
-async fn get_safe_version(client: &Client, ecosystem: &str, package: &str) -> Result<String, String> {
+async fn get_safe_version(
+    client: &Client,
+    ecosystem: &str,
+    package: &str,
+) -> Result<String, String> {
     if package.is_empty() {
         return Err("Package name is required".to_string());
     }
 
     // Check hardcoded block list first
     if BLOCKED_PACKAGES.iter().any(|b| package.contains(b)) {
-        return Err(format!("Package '{}' is on the block list and cannot be recommended", package));
+        return Err(format!(
+            "Package '{}' is on the block list and cannot be recommended",
+            package
+        ));
     }
 
     // Check local blocklist
     let store = read_blocklist_store();
-    if store.packages.iter().any(|e| e.ecosystem == ecosystem && e.package == package) {
-        return Err(format!("Package '{}' is on the local block list and cannot be recommended", package));
+    if store
+        .packages
+        .iter()
+        .any(|e| e.ecosystem == ecosystem && e.package == package)
+    {
+        return Err(format!(
+            "Package '{}' is on the local block list and cannot be recommended",
+            package
+        ));
     }
 
     match ecosystem {
         "npm" | "pnpm" | "yarn" | "bun" => fetch_npm_safe_version(client, package).await,
         "pip" => fetch_pypi_safe_version(client, package).await,
         "cargo" => fetch_crates_safe_version(client, package).await,
-        _ => Err(format!("Unsupported ecosystem: {}. Supported: npm, pnpm, yarn, bun, pip, cargo", ecosystem)),
+        _ => Err(format!(
+            "Unsupported ecosystem: {}. Supported: npm, pnpm, yarn, bun, pip, cargo",
+            ecosystem
+        )),
     }
 }
 
 async fn fetch_npm_safe_version(client: &Client, package: &str) -> Result<String, String> {
     let url = format!("https://registry.npmjs.org/{}", package);
-    let resp = client.get(&url).send().await
+    let resp = client
+        .get(&url)
+        .send()
+        .await
         .map_err(|e| format!("Failed to fetch npm registry: {}", e))?;
 
     if !resp.status().is_success() {
-        return Err(format!("npm registry returned {} for package '{}'", resp.status(), package));
+        return Err(format!(
+            "npm registry returned {} for package '{}'",
+            resp.status(),
+            package
+        ));
     }
 
-    let data: NpmRegistryResponse = resp.json().await
+    let data: NpmRegistryResponse = resp
+        .json()
+        .await
         .map_err(|e| format!("Failed to parse npm response: {}", e))?;
 
     let versions = data.versions.ok_or("No versions found in npm response")?;
@@ -2081,14 +2177,23 @@ async fn fetch_npm_safe_version(client: &Client, package: &str) -> Result<String
 
 async fn fetch_pypi_safe_version(client: &Client, package: &str) -> Result<String, String> {
     let url = format!("https://pypi.org/pypi/{}/json", package);
-    let resp = client.get(&url).send().await
+    let resp = client
+        .get(&url)
+        .send()
+        .await
         .map_err(|e| format!("Failed to fetch PyPI: {}", e))?;
 
     if !resp.status().is_success() {
-        return Err(format!("PyPI returned {} for package '{}'", resp.status(), package));
+        return Err(format!(
+            "PyPI returned {} for package '{}'",
+            resp.status(),
+            package
+        ));
     }
 
-    let data: PyPiResponse = resp.json().await
+    let data: PyPiResponse = resp
+        .json()
+        .await
         .map_err(|e| format!("Failed to parse PyPI response: {}", e))?;
 
     let releases = data.releases.ok_or("No releases found")?;
@@ -2102,7 +2207,9 @@ async fn fetch_pypi_safe_version(client: &Client, package: &str) -> Result<Strin
                 if let Some(upload_time) = v.get("upload_time") {
                     if let Some(time_str) = upload_time.as_str() {
                         // PyPI uses format like "2010-04-16T14:29:37" without timezone
-                        if let Ok(dt) = chrono::NaiveDateTime::parse_from_str(time_str, "%Y-%m-%dT%H:%M:%S") {
+                        if let Ok(dt) =
+                            chrono::NaiveDateTime::parse_from_str(time_str, "%Y-%m-%dT%H:%M:%S")
+                        {
                             version_infos.push(VersionInfo {
                                 version: version.clone(),
                                 published: dt.and_utc(),
@@ -2139,7 +2246,11 @@ async fn fetch_crates_safe_version(client: &Client, package: &str) -> Result<Str
         .map_err(|e| format!("Failed to fetch crates.io: {}", e))?;
 
     if !resp.status().is_success() {
-        return Err(format!("crates.io returned {} for package '{}'", resp.status(), package));
+        return Err(format!(
+            "crates.io returned {} for package '{}'",
+            resp.status(),
+            package
+        ));
     }
 
     #[derive(Debug, Clone, serde::Serialize, Deserialize)]
@@ -2153,7 +2264,9 @@ async fn fetch_crates_safe_version(client: &Client, package: &str) -> Result<Str
         created_at: String,
     }
 
-    let data: CratesVersionsResponse = resp.json().await
+    let data: CratesVersionsResponse = resp
+        .json()
+        .await
         .map_err(|e| format!("Failed to parse crates.io response: {}", e))?;
 
     let mut version_infos: Vec<VersionInfo> = Vec::new();
@@ -2197,16 +2310,26 @@ fn find_safe_version(
 
     // Find the latest version (already sorted by date descending)
     // Take the first version that meets criteria
-    let safe = versions.first().cloned().ok_or_else(|| "No safe version found".to_string())?;
+    let safe = versions
+        .first()
+        .cloned()
+        .ok_or_else(|| "No safe version found".to_string())?;
     let published = safe.published;
 
-    Ok((safe, format!(
+    Ok((
+        safe,
+        format!(
         "Version is at least 30 days old (published {}) and has no CRITICAL/HIGH OSV advisories",
         published.format("%Y-%m-%d")
-    )))
+    ),
+    ))
 }
 
-async fn check_osv_advisories(client: &Client, ecosystem: &str, package: &str) -> Result<Vec<String>, String> {
+async fn check_osv_advisories(
+    client: &Client,
+    ecosystem: &str,
+    package: &str,
+) -> Result<Vec<String>, String> {
     let query = serde_json::json!({
         "package": {
             "name": package,
@@ -2232,7 +2355,9 @@ async fn check_osv_advisories(client: &Client, ecosystem: &str, package: &str) -
         return Ok(Vec::new());
     }
 
-    let data: OsvQueryResponse = resp.json().await
+    let data: OsvQueryResponse = resp
+        .json()
+        .await
         .map_err(|e| format!("Failed to parse OSV response: {}", e))?;
 
     let mut advisories = Vec::new();
@@ -2337,26 +2462,41 @@ async fn search_packages(client: &Client, query: &str, ecosystem: &str) -> Resul
         "npm" => search_npm(client, query).await?,
         "pypi" => search_pypi(client, query).await?,
         "crates" => search_crates(client, query).await?,
-        _ => return Err(format!("Unsupported ecosystem: {}. Supported: npm, pypi, crates", ecosystem)),
+        _ => {
+            return Err(format!(
+                "Unsupported ecosystem: {}. Supported: npm, pypi, crates",
+                ecosystem
+            ))
+        }
     };
 
     if results.is_empty() {
         return Ok("No packages found matching your query.".to_string());
     }
 
-    let formatted: Vec<String> = results.iter().map(|r| {
-        format!(
-            "- **{}** (v{})\n  {} | Downloads: {}\n",
-            r.name, r.version, r.description, r.downloads
-        )
-    }).collect();
+    let formatted: Vec<String> = results
+        .iter()
+        .map(|r| {
+            format!(
+                "- **{}** (v{})\n  {} | Downloads: {}\n",
+                r.name, r.version, r.description, r.downloads
+            )
+        })
+        .collect();
 
-    Ok(format!("## Search Results for '{}' on {} (top 10)\n\n{}\n",
-        query, ecosystem, formatted.join("\n")))
+    Ok(format!(
+        "## Search Results for '{}' on {} (top 10)\n\n{}\n",
+        query,
+        ecosystem,
+        formatted.join("\n")
+    ))
 }
 
 async fn search_npm(client: &Client, query: &str) -> Result<Vec<SearchResult>, String> {
-    let url = format!("https://registry.npmjs.org/-/v1/search?text={}&size=10", urlencoding(query));
+    let url = format!(
+        "https://registry.npmjs.org/-/v1/search?text={}&size=10",
+        urlencoding(query)
+    );
 
     let resp = client
         .get(&url)
@@ -2369,23 +2509,32 @@ async fn search_npm(client: &Client, query: &str) -> Result<Vec<SearchResult>, S
         return Err(format!("npm search returned {}", resp.status()));
     }
 
-    let data: NpmSearchResponse = resp.json().await
+    let data: NpmSearchResponse = resp
+        .json()
+        .await
         .map_err(|e| format!("Failed to parse npm search response: {}", e))?;
 
-    Ok(data.objects.into_iter().map(|obj| {
-        let downloads = obj.package.downloads.map(|d| d.last30days).unwrap_or(0);
-        SearchResult {
-            name: obj.package.name,
-            description: obj.package.description.unwrap_or_default(),
-            version: obj.package.version,
-            downloads: format_downloads(downloads),
-        }
-    }).collect())
+    Ok(data
+        .objects
+        .into_iter()
+        .map(|obj| {
+            let downloads = obj.package.downloads.map(|d| d.last30days).unwrap_or(0);
+            SearchResult {
+                name: obj.package.name,
+                description: obj.package.description.unwrap_or_default(),
+                version: obj.package.version,
+                downloads: format_downloads(downloads),
+            }
+        })
+        .collect())
 }
 
 async fn search_pypi(client: &Client, query: &str) -> Result<Vec<SearchResult>, String> {
     // PyPI JSON API for search - using the legacy JSON API
-    let url = format!("https://pypi.org/search/?q={}&format=json", urlencoding(query));
+    let url = format!(
+        "https://pypi.org/search/?q={}&format=json",
+        urlencoding(query)
+    );
 
     let resp = client
         .get(&url)
@@ -2401,31 +2550,47 @@ async fn search_pypi(client: &Client, query: &str) -> Result<Vec<SearchResult>, 
 
     // PyPI search returns HTML with JSON embedded in a script tag
     // We need to extract it
-    let text = resp.text().await
+    let text = resp
+        .text()
+        .await
         .map_err(|e| format!("Failed to read PyPI response: {}", e))?;
 
     // Try to find JSON in the page
-    let json_start = text.find("window.pypiData = ").ok_or("Could not find pypiData in response")?;
+    let json_start = text
+        .find("window.pypiData = ")
+        .ok_or("Could not find pypiData in response")?;
     let json_start = json_start + "window.pypiData = ".len();
-    let json_end = text[json_start..].find(';').ok_or("Could not find end of pypiData")?;
+    let json_end = text[json_start..]
+        .find(';')
+        .ok_or("Could not find end of pypiData")?;
     let json_str = &text[json_start..json_start + json_end];
 
     let data: PyPiSearchResponse = serde_json::from_str(json_str)
         .map_err(|e| format!("Failed to parse PyPI search response: {}", e))?;
 
-    Ok(data.items.into_iter().map(|item| {
-        let dl = item.downloads.map(|d| format_downloads(d.last30days)).unwrap_or_default();
-        SearchResult {
-            name: item.name,
-            description: item.summary.unwrap_or_default(),
-            version: item.version,
-            downloads: dl,
-        }
-    }).collect())
+    Ok(data
+        .items
+        .into_iter()
+        .map(|item| {
+            let dl = item
+                .downloads
+                .map(|d| format_downloads(d.last30days))
+                .unwrap_or_default();
+            SearchResult {
+                name: item.name,
+                description: item.summary.unwrap_or_default(),
+                version: item.version,
+                downloads: dl,
+            }
+        })
+        .collect())
 }
 
 async fn search_crates(client: &Client, query: &str) -> Result<Vec<SearchResult>, String> {
-    let url = format!("https://crates.io/api/v1/crates?q={}&per_page=10", urlencoding(query));
+    let url = format!(
+        "https://crates.io/api/v1/crates?q={}&per_page=10",
+        urlencoding(query)
+    );
 
     let resp = client
         .get(&url)
@@ -2438,27 +2603,31 @@ async fn search_crates(client: &Client, query: &str) -> Result<Vec<SearchResult>
         return Err(format!("crates.io search returned {}", resp.status()));
     }
 
-    let data: CratesSearchResponse = resp.json().await
+    let data: CratesSearchResponse = resp
+        .json()
+        .await
         .map_err(|e| format!("Failed to parse crates.io search response: {}", e))?;
 
-    Ok(data.crates.into_iter().map(|item| {
-        SearchResult {
+    Ok(data
+        .crates
+        .into_iter()
+        .map(|item| SearchResult {
             name: item.name,
             description: item.description.unwrap_or_default(),
             version: item.max_version,
             downloads: format!("{:?}", item.downloads),
-        }
-    }).collect())
+        })
+        .collect())
 }
 
 fn urlencoding(s: &str) -> String {
-    s.chars().map(|c| {
-        match c {
+    s.chars()
+        .map(|c| match c {
             'a'..='z' | 'A'..='Z' | '0'..='9' | '-' | '_' | '.' | '~' => c.to_string(),
             ' ' => "%20".to_string(),
             _ => format!("%{:02X}", c as u8),
-        }
-    }).collect()
+        })
+        .collect()
 }
 
 fn format_downloads(n: u64) -> String {
@@ -2477,9 +2646,16 @@ fn handle_trust_list() -> String {
         return "Trust list is empty. No packages are currently trusted.".to_string();
     }
 
-    let trusted: Vec<String> = store.packages.iter().map(|e| {
-        format!("- {} ({}), trusted at {}", e.package, e.ecosystem, e.trusted_at)
-    }).collect();
+    let trusted: Vec<String> = store
+        .packages
+        .iter()
+        .map(|e| {
+            format!(
+                "- {} ({}), trusted at {}",
+                e.package, e.ecosystem, e.trusted_at
+            )
+        })
+        .collect();
 
     format!("## Trusted Packages\n\n{}\n", trusted.join("\n"))
 }
@@ -2492,8 +2668,15 @@ fn handle_trust_add(ecosystem: &str, package: &str) -> Result<String, String> {
     let mut store = read_trust_store();
 
     // Check if already trusted
-    if store.packages.iter().any(|e| e.ecosystem == ecosystem && e.package == package) {
-        return Ok(format!("Package '{}' from ecosystem '{}' is already in the trust list.", package, ecosystem));
+    if store
+        .packages
+        .iter()
+        .any(|e| e.ecosystem == ecosystem && e.package == package)
+    {
+        return Ok(format!(
+            "Package '{}' from ecosystem '{}' is already in the trust list.",
+            package, ecosystem
+        ));
     }
 
     let entry = TrustEntry {
@@ -2505,7 +2688,10 @@ fn handle_trust_add(ecosystem: &str, package: &str) -> Result<String, String> {
     store.packages.push(entry);
     write_trust_store(&store)?;
 
-    Ok(format!("Package '{}' from ecosystem '{}' has been added to the trust list.", package, ecosystem))
+    Ok(format!(
+        "Package '{}' from ecosystem '{}' has been added to the trust list.",
+        package, ecosystem
+    ))
 }
 
 fn handle_blocklist_list() -> String {
@@ -2534,7 +2720,11 @@ fn handle_blocklist_list() -> String {
     output
 }
 
-fn handle_blocklist_add(ecosystem: &str, package: &str, reason: Option<&str>) -> Result<String, String> {
+fn handle_blocklist_add(
+    ecosystem: &str,
+    package: &str,
+    reason: Option<&str>,
+) -> Result<String, String> {
     if package.is_empty() {
         return Err("Package name is required".to_string());
     }
@@ -2542,8 +2732,15 @@ fn handle_blocklist_add(ecosystem: &str, package: &str, reason: Option<&str>) ->
     let mut store = read_blocklist_store();
 
     // Check if already blocked locally
-    if store.packages.iter().any(|e| e.ecosystem == ecosystem && e.package == package) {
-        return Ok(format!("Package '{}' from ecosystem '{}' is already in the local blocklist.", package, ecosystem));
+    if store
+        .packages
+        .iter()
+        .any(|e| e.ecosystem == ecosystem && e.package == package)
+    {
+        return Ok(format!(
+            "Package '{}' from ecosystem '{}' is already in the local blocklist.",
+            package, ecosystem
+        ));
     }
 
     let entry = BlocklistEntry {
@@ -2556,7 +2753,10 @@ fn handle_blocklist_add(ecosystem: &str, package: &str, reason: Option<&str>) ->
     store.packages.push(entry);
     write_blocklist_store(&store)?;
 
-    Ok(format!("Package '{}' from ecosystem '{}' has been added to the local blocklist.", package, ecosystem))
+    Ok(format!(
+        "Package '{}' from ecosystem '{}' has been added to the local blocklist.",
+        package, ecosystem
+    ))
 }
 
 fn handle_blocklist_check(ecosystem: &str, package: &str) -> String {
@@ -2574,7 +2774,11 @@ fn handle_blocklist_check(ecosystem: &str, package: &str) -> String {
 
     // Check local blocklist
     let store = read_blocklist_store();
-    if let Some(entry) = store.packages.iter().find(|e| e.ecosystem == ecosystem && e.package == package) {
+    if let Some(entry) = store
+        .packages
+        .iter()
+        .find(|e| e.ecosystem == ecosystem && e.package == package)
+    {
         let reason = entry.reason.as_deref().unwrap_or("No reason specified");
         return format!(
             "Package '{}' from ecosystem '{}' is BLOCKED (local blocklist, blocked at {}). Reason: {}",
@@ -2600,23 +2804,33 @@ fn record_in_history(tool: &str, arguments: Value, verdict: Option<String>) {
 }
 
 fn handle_history() -> String {
-    let history = SESSION_HISTORY.lock().map(|h| h.get_recent()).unwrap_or_default();
+    let history = SESSION_HISTORY
+        .lock()
+        .map(|h| h.get_recent())
+        .unwrap_or_default();
 
     if history.is_empty() {
         return "No tool calls have been recorded in this session yet.".to_string();
     }
 
-    let entries: Vec<String> = history.iter().map(|e| {
-        let verdict_str = e.verdict.as_deref().unwrap_or("N/A");
-        let args_str = serde_json::to_string(&e.arguments).unwrap_or_else(|_| "{}".to_string());
-        format!(
-            "- **{}** at {} | Args: {} | Verdict: {}",
-            e.tool,
-            e.timestamp.format("%Y-%m-%dT%H:%M:%SZ"),
-            args_str,
-            verdict_str
-        )
-    }).collect();
+    let entries: Vec<String> = history
+        .iter()
+        .map(|e| {
+            let verdict_str = e.verdict.as_deref().unwrap_or("N/A");
+            let args_str = serde_json::to_string(&e.arguments).unwrap_or_else(|_| "{}".to_string());
+            format!(
+                "- **{}** at {} | Args: {} | Verdict: {}",
+                e.tool,
+                e.timestamp.format("%Y-%m-%dT%H:%M:%SZ"),
+                args_str,
+                verdict_str
+            )
+        })
+        .collect();
 
-    format!("## Session History (last {} tool calls)\n\n{}\n", history.len(), entries.join("\n"))
+    format!(
+        "## Session History (last {} tool calls)\n\n{}\n",
+        history.len(),
+        entries.join("\n")
+    )
 }

@@ -21,7 +21,11 @@ impl IntelligenceSource for NpmRegistrySource {
         "npm_registry"
     }
 
-    async fn fetch(&self, package: &str, _ecosystem: &str) -> Result<Vec<RawAdvisory>, Box<dyn Error + Send + Sync>> {
+    async fn fetch(
+        &self,
+        package: &str,
+        _ecosystem: &str,
+    ) -> Result<Vec<RawAdvisory>, Box<dyn Error + Send + Sync>> {
         let url = format!("https://registry.npmjs.org/{}", package.replace('/', "%2F"));
 
         let client = reqwest::Client::builder()
@@ -35,23 +39,25 @@ impl IntelligenceSource for NpmRegistrySource {
 
         let json: serde_json::Value = resp.json().await?;
 
-        let latest = json.get("dist-tags")
+        let latest = json
+            .get("dist-tags")
             .and_then(|t| t.get("latest"))
             .and_then(|v| v.as_str())
             .unwrap_or("");
 
-        let version_data = json.get("versions")
-            .and_then(|v| v.get(latest));
+        let version_data = json.get("versions").and_then(|v| v.get(latest));
 
         let mut advisories = vec![];
 
-        let time = json.get("time")
+        let time = json
+            .get("time")
             .and_then(|t| t.get("latest"))
             .and_then(|t| t.as_str());
 
         if let Some(ts) = time {
             if let Ok(published) = chrono::DateTime::parse_from_rfc3339(ts) {
-                let age_hours = (chrono::Utc::now() - published.with_timezone(&chrono::Utc)).num_hours();
+                let age_hours =
+                    (chrono::Utc::now() - published.with_timezone(&chrono::Utc)).num_hours();
                 if age_hours < 24 {
                     advisories.push(RawAdvisory {
                         source: "npm_registry".to_string(),

@@ -1,12 +1,12 @@
-pub mod osv;
-pub mod npm_registry;
-pub mod github_advisories;
 pub mod deps_dev;
+pub mod github_advisories;
+pub mod npm_registry;
+pub mod osv;
 
-pub use osv::OsvSource;
-pub use npm_registry::NpmRegistrySource;
-pub use github_advisories::GithubAdvisoriesSource;
 pub use deps_dev::DepsDevSource;
+pub use github_advisories::GithubAdvisoriesSource;
+pub use npm_registry::NpmRegistrySource;
+pub use osv::OsvSource;
 
 use serde::{Deserialize, Serialize};
 use std::error::Error;
@@ -14,7 +14,11 @@ use std::error::Error;
 #[async_trait::async_trait]
 pub trait IntelligenceSource: Send + Sync {
     fn name(&self) -> &str;
-    async fn fetch(&self, package: &str, ecosystem: &str) -> Result<Vec<RawAdvisory>, Box<dyn Error + Send + Sync>>;
+    async fn fetch(
+        &self,
+        package: &str,
+        ecosystem: &str,
+    ) -> Result<Vec<RawAdvisory>, Box<dyn Error + Send + Sync>>;
     async fn fetch_all(&self) -> Result<Vec<RawAdvisory>, Box<dyn Error + Send + Sync>>;
 }
 
