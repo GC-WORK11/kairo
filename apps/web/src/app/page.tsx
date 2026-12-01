@@ -75,6 +75,7 @@ export default function Home() {
   const [copied, setCopied] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const runSeq = useRef(0);
   const score = useCountUp(result?.risk_score ?? 0, phase === "verdict");
 
   const clearTimers = () => {
@@ -86,6 +87,7 @@ export default function Home() {
     const target = rawTarget.trim();
     if (!target) return;
     clearTimers();
+    const seq = ++runSeq.current;
     setResult(null);
     setErrorMsg(null);
     setShareTarget(target);
@@ -121,6 +123,7 @@ export default function Home() {
       const wait = Math.max(0, minScan - elapsed - typeDone);
       timers.current.push(
         setTimeout(() => {
+          if (seq !== runSeq.current) return;
           if (!res.ok) {
             setPhase("error");
             setErrorMsg(data.error ?? `check failed (${res.status})`);
@@ -141,6 +144,7 @@ export default function Home() {
     } catch {
       timers.current.push(
         setTimeout(() => {
+          if (seq !== runSeq.current) return;
           setPhase("error");
           setErrorMsg("the network refused — check your connection and try again");
         }, typeDone + 800)
