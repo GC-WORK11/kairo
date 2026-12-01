@@ -73,6 +73,9 @@ export default function PoliciesPage() {
           <p className="mt-1 text-sm text-stone-500">
             Define rules for how Kairo evaluates actions across your organization.
           </p>
+          <p className="mt-2 text-xs italic text-stone-400">
+            specimen policies — your own rules appear here when this console is connected to your kairo server.
+          </p>
         </div>
         <button className="rounded-lg bg-stone-950 px-4 py-2 text-sm font-medium text-white hover:bg-stone-800 transition-colors">
           New Policy

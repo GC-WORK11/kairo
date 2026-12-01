@@ -16,6 +16,9 @@ export default function AuditPage() {
         <p className="mt-1 text-sm text-stone-500">
           Complete history of all Kairo actions and configuration changes.
         </p>
+        <p className="mt-2 text-xs italic text-stone-400">
+          specimen events — the live log fills in when this console is connected to your own kairo server.
+        </p>
       </div>
 
       <div className="mb-6 flex items-center gap-3">
