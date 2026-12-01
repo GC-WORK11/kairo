@@ -6,6 +6,9 @@ on:
     paths:
       - 'crates/kairo-core/src/**/*.rs'
 
+permissions:
+  contents: write
+
 jobs:
   doc:
     name: Generate Docs
