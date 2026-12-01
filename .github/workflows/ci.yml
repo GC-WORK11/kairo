@@ -15,7 +15,7 @@ jobs:
     name: Rust CI
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install Rust
         uses: actions-rs/toolchain@v1
@@ -43,10 +43,10 @@ jobs:
     name: Web Dashboard
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '20'
 
@@ -56,9 +56,4 @@ jobs:
 
       - name: Build
         working-directory: apps/web
-        run: |
-          set +e
-          npm run build
-          code=$?
-          echo "BUILD-EXIT-CODE-IS: $code"
-          exit $code
+        run: npm run build
