@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use kairo_core::{Action, PackageIntelligence, Verdict, VerdictType, Evidence};
+use kairo_core::{Action, Evidence, PackageIntelligence, Verdict, VerdictType};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::RwLock;
@@ -65,10 +65,13 @@ impl PluginRegistry {
 
     pub fn list(&self) -> Vec<PluginInfo> {
         let plugins = self.plugins.read().unwrap();
-        plugins.iter().map(|(id, (name, _))| PluginInfo {
-            id: id.clone(),
-            name: name.clone(),
-        }).collect()
+        plugins
+            .iter()
+            .map(|(id, (name, _))| PluginInfo {
+                id: id.clone(),
+                name: name.clone(),
+            })
+            .collect()
     }
 }
 
@@ -88,9 +91,18 @@ impl BuiltInPlugin {
         Self { config }
     }
 
-    async fn check_internal(&self, _action: Action, intelligence: PackageIntelligence) -> Option<Verdict> {
+    async fn check_internal(
+        &self,
+        _action: Action,
+        intelligence: PackageIntelligence,
+    ) -> Option<Verdict> {
         // Example: block packages with postinstall scripts if configured
-        if self.config.settings.get("block_postinstall").and_then(|v| v.as_bool()).unwrap_or(false)
+        if self
+            .config
+            .settings
+            .get("block_postinstall")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
             && intelligence.has_postinstall_script
         {
             return Some(Verdict {
@@ -98,7 +110,9 @@ impl BuiltInPlugin {
                 risk_score: 100,
                 title: "Blocked by plugin".to_string(),
                 summary: "Package has postinstall script".to_string(),
-                recommended_action: Some("Review the postinstall script before proceeding".to_string()),
+                recommended_action: Some(
+                    "Review the postinstall script before proceeding".to_string(),
+                ),
                 safe_command: None,
                 evidence: vec![Evidence {
                     evidence_type: "postinstall".to_string(),
@@ -109,7 +123,12 @@ impl BuiltInPlugin {
         }
 
         // Example: block packages older than configured threshold
-        if let Some(max_age_days) = self.config.settings.get("max_age_days").and_then(|v| v.as_i64()) {
+        if let Some(max_age_days) = self
+            .config
+            .settings
+            .get("max_age_days")
+            .and_then(|v| v.as_i64())
+        {
             if let Some(age_seconds) = intelligence.publish_age_seconds {
                 let age_days = age_seconds as i64 / 86400;
                 if age_days > max_age_days {
@@ -131,7 +150,12 @@ impl BuiltInPlugin {
         }
 
         // Example: warn on packages without provenance
-        if self.config.settings.get("warn_no_provenance").and_then(|v| v.as_bool()).unwrap_or(false)
+        if self
+            .config
+            .settings
+            .get("warn_no_provenance")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
             && !intelligence.has_provenance
         {
             return Some(Verdict {

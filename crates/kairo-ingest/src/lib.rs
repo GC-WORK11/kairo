@@ -1,7 +1,7 @@
-pub mod sources;
 pub mod normalizer;
+pub mod sources;
 pub mod store;
 
-pub use sources::*;
 pub use normalizer::*;
+pub use sources::*;
 pub use store::*;

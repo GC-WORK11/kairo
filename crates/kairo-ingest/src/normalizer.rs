@@ -2,16 +2,20 @@ use crate::sources::RawAdvisory;
 use kairo_core::{Ecosystem, OsvAdvisory};
 
 pub fn normalize_to_osv(advisory: &RawAdvisory) -> OsvAdvisory {
-    let severity = advisory.severity.clone().unwrap_or_else(|| {
-        match advisory.severity.as_deref() {
-            Some("CRITICAL") | Some("critical") => "CRITICAL".to_string(),
-            Some("HIGH") | Some("high") => "HIGH".to_string(),
-            Some("MEDIUM") | Some("medium") | Some("MODERATE") | Some("moderate") => "MEDIUM".to_string(),
-            Some("LOW") | Some("low") => "LOW".to_string(),
-            Some("UNKNOWN") | Some("unknown") | None => "UNKNOWN".to_string(),
-            _ => "UNKNOWN".to_string(),
-        }
-    });
+    let severity =
+        advisory
+            .severity
+            .clone()
+            .unwrap_or_else(|| match advisory.severity.as_deref() {
+                Some("CRITICAL") | Some("critical") => "CRITICAL".to_string(),
+                Some("HIGH") | Some("high") => "HIGH".to_string(),
+                Some("MEDIUM") | Some("medium") | Some("MODERATE") | Some("moderate") => {
+                    "MEDIUM".to_string()
+                }
+                Some("LOW") | Some("low") => "LOW".to_string(),
+                Some("UNKNOWN") | Some("unknown") | None => "UNKNOWN".to_string(),
+                _ => "UNKNOWN".to_string(),
+            });
 
     OsvAdvisory {
         id: advisory.id.clone(),

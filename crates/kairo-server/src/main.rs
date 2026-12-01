@@ -1,29 +1,35 @@
 use axum::{
-    extract::{State, Query, Path},
-    http::{StatusCode, HeaderMap},
-    response::{Json, Html, IntoResponse, Response},
-    routing::{get, post, delete},
-    Router,
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
     middleware,
+    response::{Html, IntoResponse, Json, Response},
+    routing::{delete, get, post},
+    Router,
 };
+use chrono::{DateTime, Utc};
+use clap::Parser;
 use kairo_core::{decide, Action, Ecosystem, PackageIntelligence, Verdict, VerdictType};
-use serde::Deserialize;
+use opentelemetry::{
+    trace::{Span, Status, Tracer},
+    KeyValue,
+};
+use opentelemetry_otlp::WithExportConfig;
+use opentelemetry_sdk::runtime;
+use rand::Rng;
 use reqwest::Client;
+use serde::Deserialize;
+use serde_json::json;
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::{Arc, RwLock, atomic::{AtomicU64, Ordering}};
-use std::time::{SystemTime, UNIX_EPOCH, Instant};
-use tower_http::{trace::TraceLayer, timeout::TimeoutLayer};
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc, RwLock,
+};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use tower_http::{timeout::TimeoutLayer, trace::TraceLayer};
 use tracing::info;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 use uuid::Uuid;
-use rand::Rng;
-use clap::Parser;
-use chrono::{DateTime, Utc};
-use serde_json::json;
-use opentelemetry::{KeyValue, trace::{Tracer, Span, Status}};
-use opentelemetry_otlp::WithExportConfig;
-use opentelemetry_sdk::runtime;
 
 mod auth;
 use auth::auth_middleware;
@@ -43,7 +49,9 @@ struct Args {
 }
 
 fn get_env_u64(key: &str, default: u64) -> u64 {
-    std::env::var(key).map(|v| v.parse().unwrap_or(default)).unwrap_or(default)
+    std::env::var(key)
+        .map(|v| v.parse().unwrap_or(default))
+        .unwrap_or(default)
 }
 
 fn get_env_str(key: &str, default: &str) -> String {
@@ -51,7 +59,9 @@ fn get_env_str(key: &str, default: &str) -> String {
 }
 
 fn get_env_bool(key: &str, default: bool) -> bool {
-    std::env::var(key).map(|v| v == "true" || v == "1").unwrap_or(default)
+    std::env::var(key)
+        .map(|v| v == "true" || v == "1")
+        .unwrap_or(default)
 }
 
 fn get_env_log_level(default: &str) -> String {
@@ -201,7 +211,10 @@ struct RateLimiter {
 
 impl RateLimiter {
     fn new(rate_limit: u64) -> Self {
-        Self { requests: HashMap::new(), rate_limit }
+        Self {
+            requests: HashMap::new(),
+            rate_limit,
+        }
     }
 
     fn is_allowed(&mut self, ip: &str) -> (bool, u64, u64) {
@@ -229,7 +242,10 @@ impl RateLimiter {
 
         let timestamps = self.requests.get(ip).map(|v| v.as_slice()).unwrap_or(&[]);
 
-        let active = timestamps.iter().filter(|&&t| now.duration_since(t) < window).count() as u64;
+        let active = timestamps
+            .iter()
+            .filter(|&&t| now.duration_since(t) < window)
+            .count() as u64;
         let remaining = self.rate_limit.saturating_sub(active);
 
         (remaining, RATE_LIMIT_WINDOW_SECS)
@@ -287,7 +303,10 @@ struct RequestDurationHistogram {
 impl RequestDurationHistogram {
     fn new() -> Self {
         Self {
-            buckets: HISTOGRAM_BUCKETS.iter().map(|_| AtomicU64::new(0)).collect(),
+            buckets: HISTOGRAM_BUCKETS
+                .iter()
+                .map(|_| AtomicU64::new(0))
+                .collect(),
             sum: AtomicU64::new(0),
             count: AtomicU64::new(0),
         }
@@ -304,7 +323,10 @@ impl RequestDurationHistogram {
     }
 
     fn get_buckets(&self) -> Vec<u64> {
-        self.buckets.iter().map(|b| b.load(Ordering::Relaxed)).collect()
+        self.buckets
+            .iter()
+            .map(|b| b.load(Ordering::Relaxed))
+            .collect()
     }
 
     fn get_sum(&self) -> u64 {
@@ -366,41 +388,57 @@ async fn main() {
     let file_config = load_config_file();
 
     // Get server config (env var overrides file)
-    let host = get_env_str("KAIR0_HOST",
-        file_config.as_ref()
+    let host = get_env_str(
+        "KAIR0_HOST",
+        file_config
+            .as_ref()
             .and_then(|c| c.server.as_ref())
             .and_then(|s| s.host.as_ref())
             .map(|s| s.as_str())
-            .unwrap_or("127.0.0.1"));
-    let port = get_env_u64("KAIR0_PORT",
-        file_config.as_ref()
+            .unwrap_or("127.0.0.1"),
+    );
+    let port = get_env_u64(
+        "KAIR0_PORT",
+        file_config
+            .as_ref()
             .and_then(|c| c.server.as_ref())
             .and_then(|s| s.port)
-            .unwrap_or(8080));
+            .unwrap_or(8080),
+    );
 
     // Get logging config (env var overrides file)
     let log_level = get_env_log_level(
-        file_config.as_ref()
+        file_config
+            .as_ref()
             .and_then(|c| c.logging.as_ref())
             .and_then(|l| l.level.as_ref())
             .map(|s| s.as_str())
-            .unwrap_or("info"));
-    let json_log = args.json_log || get_env_bool("KAIR0_LOG_JSON",
-        file_config.as_ref()
-            .and_then(|c| c.logging.as_ref())
-            .and_then(|l| l.json)
-            .unwrap_or(false));
+            .unwrap_or("info"),
+    );
+    let json_log = args.json_log
+        || get_env_bool(
+            "KAIR0_LOG_JSON",
+            file_config
+                .as_ref()
+                .and_then(|c| c.logging.as_ref())
+                .and_then(|l| l.json)
+                .unwrap_or(false),
+        );
 
     // Get auth config (env var overrides file)
-    let auth_enabled = get_env_bool("KAIR0_AUTH_ENABLED",
-        file_config.as_ref()
+    let auth_enabled = get_env_bool(
+        "KAIR0_AUTH_ENABLED",
+        file_config
+            .as_ref()
             .and_then(|c| c.auth.as_ref())
             .and_then(|a| a.enabled)
-            .unwrap_or(false));
+            .unwrap_or(false),
+    );
     let _admin_keys: Vec<String> = std::env::var("KAIR0_ADMIN_KEYS")
         .map(|v| v.split(',').map(|s| s.trim().to_string()).collect())
         .unwrap_or_else(|_err| {
-            file_config.as_ref()
+            file_config
+                .as_ref()
                 .and_then(|c| c.auth.as_ref())
                 .and_then(|a| a.keys.as_ref())
                 .map(|keys| keys.iter().map(|k| k.key.clone()).collect())
@@ -408,11 +446,14 @@ async fn main() {
         });
 
     // Get rate limit config (env var overrides file)
-    let rate_limit = get_env_u64("KAIR0_RATE_LIMIT",
-        file_config.as_ref()
+    let rate_limit = get_env_u64(
+        "KAIR0_RATE_LIMIT",
+        file_config
+            .as_ref()
             .and_then(|c| c.rate_limit.as_ref())
             .and_then(|r| r.requests_per_minute)
-            .unwrap_or(100));
+            .unwrap_or(100),
+    );
 
     // Get timeout configs
     let fetch_timeout_secs = get_env_u64("KAIR0_FETCH_TIMEOUT", 10);
@@ -440,13 +481,12 @@ async fn main() {
                     .tonic()
                     .with_endpoint(&endpoint),
             )
-            .with_trace_config(
-                opentelemetry_sdk::trace::Config::default().with_resource(
-                    opentelemetry_sdk::Resource::new(vec![
-                        opentelemetry::KeyValue::new("service.name", "kairo-server"),
-                    ]),
-                ),
-            )
+            .with_trace_config(opentelemetry_sdk::trace::Config::default().with_resource(
+                opentelemetry_sdk::Resource::new(vec![opentelemetry::KeyValue::new(
+                    "service.name",
+                    "kairo-server",
+                )]),
+            ))
             .install_batch(runtime::TokioCurrentThread)
             .expect("Failed to install OpenTelemetry tracer");
     }
@@ -493,14 +533,17 @@ async fn main() {
         } else {
             "Auth disabled (V1 demo mode) - accepting all requests"
         };
-        println!("{}", json!({
-            "timestamp": timestamp.to_rfc3339(),
-            "level": "info",
-            "message": auth_msg,
-            "request_id": "",
-            "endpoint": "",
-            "duration_ms": 0,
-        }));
+        println!(
+            "{}",
+            json!({
+                "timestamp": timestamp.to_rfc3339(),
+                "level": "info",
+                "message": auth_msg,
+                "request_id": "",
+                "endpoint": "",
+                "duration_ms": 0,
+            })
+        );
     } else if auth_enabled {
         info!("Auth enabled - API key required for /v1/decide");
     } else {
@@ -509,22 +552,28 @@ async fn main() {
 
     if json_log {
         let timestamp: DateTime<Utc> = Utc::now();
-        println!("{}", json!({
-            "timestamp": timestamp.to_rfc3339(),
-            "level": "info",
-            "message": format!("Rate limit: {} requests per minute", rate_limit),
-            "request_id": "",
-            "endpoint": "",
-            "duration_ms": 0,
-        }));
-        println!("{}", json!({
-            "timestamp": timestamp.to_rfc3339(),
-            "level": "info",
-            "message": format!("Log level: {}", log_level),
-            "request_id": "",
-            "endpoint": "",
-            "duration_ms": 0,
-        }));
+        println!(
+            "{}",
+            json!({
+                "timestamp": timestamp.to_rfc3339(),
+                "level": "info",
+                "message": format!("Rate limit: {} requests per minute", rate_limit),
+                "request_id": "",
+                "endpoint": "",
+                "duration_ms": 0,
+            })
+        );
+        println!(
+            "{}",
+            json!({
+                "timestamp": timestamp.to_rfc3339(),
+                "level": "info",
+                "message": format!("Log level: {}", log_level),
+                "request_id": "",
+                "endpoint": "",
+                "duration_ms": 0,
+            })
+        );
     } else {
         info!("Rate limit: {} requests per minute", rate_limit);
         info!("Log level: {}", log_level);
@@ -553,7 +602,10 @@ async fn main() {
         .route("/v1/plugins", get(plugins_list_handler))
         .route("/v1/plugins/{id}", delete(plugin_delete_handler))
         .layer(TraceLayer::new_for_http())
-        .layer(TimeoutLayer::with_status_code(axum::http::StatusCode::REQUEST_TIMEOUT, std::time::Duration::from_secs(request_timeout_secs)))
+        .layer(TimeoutLayer::with_status_code(
+            axum::http::StatusCode::REQUEST_TIMEOUT,
+            std::time::Duration::from_secs(request_timeout_secs),
+        ))
         .with_state(state.clone());
 
     // Apply auth middleware only to /v1/decide when enabled
@@ -585,23 +637,31 @@ async fn main() {
             .route("/v1", get(openapi_handler))
             .nest("/v1", api_routes)
             .layer(TraceLayer::new_for_http())
-            .layer(TimeoutLayer::with_status_code(axum::http::StatusCode::REQUEST_TIMEOUT, std::time::Duration::from_secs(request_timeout_secs)))
+            .layer(TimeoutLayer::with_status_code(
+                axum::http::StatusCode::REQUEST_TIMEOUT,
+                std::time::Duration::from_secs(request_timeout_secs),
+            ))
             .with_state(state)
     } else {
         app
     };
 
-    let addr: SocketAddr = format!("{}:{}", host, port).parse().expect("Invalid socket address");
+    let addr: SocketAddr = format!("{}:{}", host, port)
+        .parse()
+        .expect("Invalid socket address");
     if json_log {
         let timestamp: DateTime<Utc> = Utc::now();
-        println!("{}", json!({
-            "timestamp": timestamp.to_rfc3339(),
-            "level": "info",
-            "message": format!("Kairo Decision Server starting on {}", addr),
-            "request_id": "",
-            "endpoint": "",
-            "duration_ms": 0,
-        }));
+        println!(
+            "{}",
+            json!({
+                "timestamp": timestamp.to_rfc3339(),
+                "level": "info",
+                "message": format!("Kairo Decision Server starting on {}", addr),
+                "request_id": "",
+                "endpoint": "",
+                "duration_ms": 0,
+            })
+        );
     } else {
         info!("Kairo Decision Server starting on {}", addr);
     }
@@ -620,8 +680,10 @@ async fn healthz() -> Json<serde_json::Value> {
 async fn health(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
     let uptime_secs = state.start_time.elapsed().as_secs();
 
-    let (npm_status, npm_latency_ms) = check_endpoint_get("https://registry.npmjs.org/", &state.http_client).await;
-    let (osv_status, osv_latency_ms) = check_endpoint_post("https://api.osv.dev/v1/query", &state.http_client).await;
+    let (npm_status, npm_latency_ms) =
+        check_endpoint_get("https://registry.npmjs.org/", &state.http_client).await;
+    let (osv_status, osv_latency_ms) =
+        check_endpoint_post("https://api.osv.dev/v1/query", &state.http_client).await;
 
     let stats = state.stats.read().unwrap();
 
@@ -658,17 +720,28 @@ async fn check_endpoint_get(url: &str, client: &Client) -> (String, Option<u64>)
             let latency = start.elapsed().as_millis() as u64;
             (format!("error: HTTP {}", resp.status()), Some(latency))
         }
-        Err(e) => {
-            (format!("error: {}", e), None)
-        }
+        Err(e) => (format!("error: {}", e), None),
     }
 }
 
 async fn check_endpoint_post(url: &str, client: &Client) -> (String, Option<u64>) {
     let start = std::time::Instant::now();
     #[derive(serde::Serialize)]
-    struct EmptyQuery { package: &'static str, version: Option<&'static str>, ecosystem: &'static str }
-    match client.post(url).json(&EmptyQuery { package: "test", version: None, ecosystem: "npm" }).send().await {
+    struct EmptyQuery {
+        package: &'static str,
+        version: Option<&'static str>,
+        ecosystem: &'static str,
+    }
+    match client
+        .post(url)
+        .json(&EmptyQuery {
+            package: "test",
+            version: None,
+            ecosystem: "npm",
+        })
+        .send()
+        .await
+    {
         Ok(resp) if resp.status().is_success() || resp.status().as_u16() == 400 => {
             // OSV returns 400 for invalid queries but the service is up
             let latency = start.elapsed().as_millis() as u64;
@@ -678,9 +751,7 @@ async fn check_endpoint_post(url: &str, client: &Client) -> (String, Option<u64>
             let latency = start.elapsed().as_millis() as u64;
             (format!("error: HTTP {}", resp.status()), Some(latency))
         }
-        Err(e) => {
-            (format!("error: {}", e), None)
-        }
+        Err(e) => (format!("error: {}", e), None),
     }
 }
 
@@ -858,11 +929,14 @@ async fn decide_handler(
     let start = Instant::now();
 
     if let Some(_resp) = check_rate_limit(&state, &headers) {
-        return Err((StatusCode::TOO_MANY_REQUESTS, Json(serde_json::json!({
-            "error": "rate limit exceeded",
-            "limit": state.rate_limit,
-            "window_seconds": RATE_LIMIT_WINDOW_SECS,
-        }))));
+        return Err((
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(serde_json::json!({
+                "error": "rate limit exceeded",
+                "limit": state.rate_limit,
+                "window_seconds": RATE_LIMIT_WINDOW_SECS,
+            })),
+        ));
     }
 
     let package_name = action.package.clone().unwrap_or_default();
@@ -877,9 +951,15 @@ async fn decide_handler(
     let intelligence = fetch_intelligence(&state.http_client, &action)
         .await
         .map_err(|e| {
-            span.set_status(Status::error(format!("Failed to fetch intelligence: {}", e)));
+            span.set_status(Status::error(format!(
+                "Failed to fetch intelligence: {}",
+                e
+            )));
             tracing::error!("Failed to fetch intelligence: {}", e);
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": e.to_string() })))
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": e.to_string() })),
+            )
         })?;
 
     let verdict = decide(&action, &intelligence);
@@ -887,7 +967,9 @@ async fn decide_handler(
     span.set_attribute(KeyValue::new("risk_score", verdict.risk_score as i64));
 
     // Run plugins after core decision engine - if any plugin returns a verdict, use it
-    let verdict = run_plugins(&state.plugins, &action, &intelligence).await.unwrap_or(verdict);
+    let verdict = run_plugins(&state.plugins, &action, &intelligence)
+        .await
+        .unwrap_or(verdict);
 
     let duration_ms = start.elapsed().as_millis() as u64;
     state.request_duration.observe(duration_ms);
@@ -941,11 +1023,14 @@ async fn decide_batch_handler(
     let start = Instant::now();
 
     if let Some(_resp) = check_rate_limit(&state, &headers) {
-        return Err((StatusCode::TOO_MANY_REQUESTS, Json(serde_json::json!({
-            "error": "rate limit exceeded",
-            "limit": state.rate_limit,
-            "window_seconds": RATE_LIMIT_WINDOW_SECS,
-        }))));
+        return Err((
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(serde_json::json!({
+                "error": "rate limit exceeded",
+                "limit": state.rate_limit,
+                "window_seconds": RATE_LIMIT_WINDOW_SECS,
+            })),
+        ));
     }
 
     let mut results = Vec::with_capacity(input.actions.len());
@@ -978,7 +1063,9 @@ async fn decide_batch_handler(
         let verdict = decide(&action, &intelligence);
 
         // Run plugins after core decision engine
-        let verdict = run_plugins(&state.plugins, &action, &intelligence).await.unwrap_or(verdict);
+        let verdict = run_plugins(&state.plugins, &action, &intelligence)
+            .await
+            .unwrap_or(verdict);
 
         // Log to audit log
         let entry = AuditEntry {
@@ -1038,11 +1125,15 @@ async fn audit_handler(
     let limit = query.limit.unwrap_or(100).min(1000);
     let offset = query.offset.unwrap_or(0);
 
-    let filtered: Vec<AuditEntry> = log.iter()
+    let filtered: Vec<AuditEntry> = log
+        .iter()
         .rev()
         .filter(|entry| {
             if let Some(ref eco) = query.ecosystem {
-                if Ecosystem::from_str(eco).map(|e| e != entry.ecosystem).unwrap_or(true) {
+                if Ecosystem::from_str(eco)
+                    .map(|e| e != entry.ecosystem)
+                    .unwrap_or(true)
+                {
                     return false;
                 }
             }
@@ -1079,7 +1170,13 @@ async fn audit_export_handler(
             let key_id = entry.key_id.as_deref().unwrap_or("");
             csv_output.push_str(&format!(
                 "{},{},{},{:?},{:?},{},{}\n",
-                entry.timestamp, entry.package, version, entry.ecosystem, entry.verdict, entry.risk_score, key_id
+                entry.timestamp,
+                entry.package,
+                version,
+                entry.ecosystem,
+                entry.verdict,
+                entry.risk_score,
+                key_id
             ));
         }
 
@@ -1109,15 +1206,16 @@ async fn audit_clear_handler(
             log.clear();
             Ok(StatusCode::NO_CONTENT)
         }
-        _ => Err((StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error": "missing required X-Confirm-Delete header (set to 'true', '1', or 'yes')"
-        })))),
+        _ => Err((
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "error": "missing required X-Confirm-Delete header (set to 'true', '1', or 'yes')"
+            })),
+        )),
     }
 }
 
-async fn stats_handler(
-    State(state): State<Arc<AppState>>,
-) -> Json<serde_json::Value> {
+async fn stats_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
     let stats = state.stats.read().unwrap();
     Json(serde_json::json!({
         "total_checks": stats.total_checks,
@@ -1127,9 +1225,7 @@ async fn stats_handler(
     }))
 }
 
-async fn metrics_handler(
-    State(state): State<Arc<AppState>>,
-) -> Response {
+async fn metrics_handler(State(state): State<Arc<AppState>>) -> Response {
     let stats = state.stats.read().unwrap();
     let buckets = state.request_duration.get_buckets();
     let sum = state.request_duration.get_sum();
@@ -1164,10 +1260,16 @@ async fn metrics_handler(
     let mut cumulative = 0u64;
     for (i, bucket) in buckets.iter().enumerate() {
         cumulative += bucket;
-        output.push_str(&format!("kairo_request_duration_ms_bucket{{le=\"{}\"}} {}\n", HISTOGRAM_BUCKETS[i] as u64, cumulative));
+        output.push_str(&format!(
+            "kairo_request_duration_ms_bucket{{le=\"{}\"}} {}\n",
+            HISTOGRAM_BUCKETS[i] as u64, cumulative
+        ));
     }
     // +Inf bucket
-    output.push_str(&format!("kairo_request_duration_ms_bucket{{le=\"+Inf\"}} {}\n", count));
+    output.push_str(&format!(
+        "kairo_request_duration_ms_bucket{{le=\"+Inf\"}} {}\n",
+        count
+    ));
 
     output.push_str(&format!("kairo_request_duration_ms_sum {}\n", sum));
     output.push_str(&format!("kairo_request_duration_ms_count {}\n", count));
@@ -1185,22 +1287,31 @@ async fn webhook_register_handler(
     Json(input): Json<WebhookCreate>,
 ) -> Result<Json<Webhook>, (StatusCode, Json<serde_json::Value>)> {
     if input.url.is_empty() {
-        return Err((StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error": "url is required"
-        }))));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "error": "url is required"
+            })),
+        ));
     }
 
     if input.events.is_empty() {
-        return Err((StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error": "events is required"
-        }))));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "error": "events is required"
+            })),
+        ));
     }
 
     for event in &input.events {
         if event != "*" && event != "block" && event != "warn" && event != "allow" {
-            return Err((StatusCode::BAD_REQUEST, Json(serde_json::json!({
-                "error": "invalid event type, must be 'block', 'warn', 'allow', or '*'"
-            }))));
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({
+                    "error": "invalid event type, must be 'block', 'warn', 'allow', or '*'"
+                })),
+            ));
         }
     }
 
@@ -1223,9 +1334,7 @@ async fn webhook_register_handler(
     Ok(Json(webhook))
 }
 
-async fn webhooks_list_handler(
-    State(state): State<Arc<AppState>>,
-) -> Json<Vec<Webhook>> {
+async fn webhooks_list_handler(State(state): State<Arc<AppState>>) -> Json<Vec<Webhook>> {
     let webhooks = state.webhooks.read().unwrap();
     Json(webhooks.clone())
 }
@@ -1239,9 +1348,12 @@ async fn webhook_delete_handler(
     webhooks.retain(|w| w.id != id);
 
     if webhooks.len() == initial_len {
-        Err((StatusCode::NOT_FOUND, Json(serde_json::json!({
-            "error": "webhook not found"
-        }))))
+        Err((
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({
+                "error": "webhook not found"
+            })),
+        ))
     } else {
         Ok(StatusCode::NO_CONTENT)
     }
@@ -1266,16 +1378,23 @@ async fn api_key_create_handler(
     Json(input): Json<ApiKeyCreate>,
 ) -> Result<Json<ApiKeyCreatedResponse>, (StatusCode, Json<serde_json::Value>)> {
     if input.name.is_empty() {
-        return Err((StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error": "name is required"
-        }))));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "error": "name is required"
+            })),
+        ));
     }
 
     let raw_key = generate_api_key();
-    let key_hash = bcrypt::hash(&raw_key, bcrypt::DEFAULT_COST)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
-            "error": format!("failed to hash key: {}", e)
-        }))))?;
+    let key_hash = bcrypt::hash(&raw_key, bcrypt::DEFAULT_COST).map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({
+                "error": format!("failed to hash key: {}", e)
+            })),
+        )
+    })?;
 
     let created_at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1303,9 +1422,7 @@ async fn api_key_create_handler(
     }))
 }
 
-async fn api_keys_list_handler(
-    State(state): State<Arc<AppState>>,
-) -> Json<Vec<ApiKeyResponse>> {
+async fn api_keys_list_handler(State(state): State<Arc<AppState>>) -> Json<Vec<ApiKeyResponse>> {
     let api_keys = state.api_keys.read().unwrap();
     Json(api_keys.iter().map(ApiKeyResponse::from).collect())
 }
@@ -1319,19 +1436,18 @@ async fn api_key_delete_handler(
     api_keys.retain(|k| k.id != id);
 
     if api_keys.len() == initial_len {
-        Err((StatusCode::NOT_FOUND, Json(serde_json::json!({
-            "error": "api key not found"
-        }))))
+        Err((
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({
+                "error": "api key not found"
+            })),
+        ))
     } else {
         Ok(StatusCode::NO_CONTENT)
     }
 }
 
-async fn trigger_webhooks(
-    state: &Arc<AppState>,
-    verdict: &Verdict,
-    action: &Action,
-) {
+async fn trigger_webhooks(state: &Arc<AppState>, verdict: &Verdict, action: &Action) {
     let verdict_event = match verdict.verdict {
         VerdictType::Block => "block",
         VerdictType::Warn => "warn",
@@ -1340,8 +1456,11 @@ async fn trigger_webhooks(
 
     let webhooks_to_fire: Vec<Webhook> = {
         let webhooks = state.webhooks.read().unwrap();
-        webhooks.iter()
-            .filter(|w| w.events.contains(&"*".to_string()) || w.events.iter().any(|e| e == verdict_event))
+        webhooks
+            .iter()
+            .filter(|w| {
+                w.events.contains(&"*".to_string()) || w.events.iter().any(|e| e == verdict_event)
+            })
             .cloned()
             .collect()
     };
@@ -1359,8 +1478,7 @@ async fn trigger_webhooks(
         let secret = webhook.secret.clone();
 
         tokio::spawn(async move {
-            let mut req = client.post(&url)
-                .json(&payload);
+            let mut req = client.post(&url).json(&payload);
 
             if !secret.is_empty() {
                 req = req.header("X-Webhook-Secret", &secret);
@@ -1369,7 +1487,11 @@ async fn trigger_webhooks(
             match req.send().await {
                 Ok(resp) => {
                     if resp.status().is_success() {
-                        tracing::info!("Webhook fired successfully: {} for event {}", url, verdict_event);
+                        tracing::info!(
+                            "Webhook fired successfully: {} for event {}",
+                            url,
+                            verdict_event
+                        );
                     } else {
                         tracing::warn!("Webhook returned error: {} - HTTP {}", url, resp.status());
                     }
@@ -1382,10 +1504,7 @@ async fn trigger_webhooks(
     }
 }
 
-async fn rate_limit_handler(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-) -> Response {
+async fn rate_limit_handler(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
     let ip = get_client_ip(&headers);
 
     let (remaining, window) = {
@@ -1397,7 +1516,8 @@ async fn rate_limit_handler(
         "limit": state.rate_limit,
         "remaining": remaining,
         "window_seconds": window,
-    })).into_response()
+    }))
+    .into_response()
 }
 
 fn get_client_ip(headers: &HeaderMap) -> String {
@@ -1424,14 +1544,17 @@ fn check_rate_limit(state: &Arc<AppState>, headers: &HeaderMap) -> Option<Respon
     };
 
     if !allowed {
-        Some((
-            StatusCode::TOO_MANY_REQUESTS,
-            Json(serde_json::json!({
-                "error": "rate limit exceeded",
-                "limit": state.rate_limit,
-                "window_seconds": window,
-            })),
-        ).into_response())
+        Some(
+            (
+                StatusCode::TOO_MANY_REQUESTS,
+                Json(serde_json::json!({
+                    "error": "rate limit exceeded",
+                    "limit": state.rate_limit,
+                    "window_seconds": window,
+                })),
+            )
+                .into_response(),
+        )
     } else {
         None
     }
@@ -1445,7 +1568,11 @@ async fn run_plugins(
     let plugins = registry.get_plugins();
     for plugin in plugins {
         if let Some(verdict) = plugin.check(action.clone(), intelligence.clone()).await {
-            tracing::info!("Plugin override: {} returned {:?}", plugin.name(), verdict.verdict);
+            tracing::info!(
+                "Plugin override: {} returned {:?}",
+                plugin.name(),
+                verdict.verdict
+            );
             return Some(verdict);
         }
     }
@@ -1457,20 +1584,24 @@ async fn plugin_register_handler(
     Json(config): Json<PluginConfig>,
 ) -> Result<Json<plugin::PluginResponse>, (StatusCode, Json<serde_json::Value>)> {
     if config.name.is_empty() {
-        return Err((StatusCode::BAD_REQUEST, Json(serde_json::json!({
-            "error": "name is required"
-        }))));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "error": "name is required"
+            })),
+        ));
     }
 
     let plugin = plugin::BuiltInPlugin::new(config.clone());
     let id = state.plugins.register(Box::new(plugin));
 
-    Ok(Json(plugin::PluginResponse { id, name: config.name }))
+    Ok(Json(plugin::PluginResponse {
+        id,
+        name: config.name,
+    }))
 }
 
-async fn plugins_list_handler(
-    State(state): State<Arc<AppState>>,
-) -> Json<Vec<plugin::PluginInfo>> {
+async fn plugins_list_handler(State(state): State<Arc<AppState>>) -> Json<Vec<plugin::PluginInfo>> {
     let plugins = state.plugins.list();
     Json(plugins)
 }
@@ -1482,9 +1613,12 @@ async fn plugin_delete_handler(
     if state.plugins.unregister(&id) {
         Ok(StatusCode::NO_CONTENT)
     } else {
-        Err((StatusCode::NOT_FOUND, Json(serde_json::json!({
-            "error": "plugin not found"
-        }))))
+        Err((
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({
+                "error": "plugin not found"
+            })),
+        ))
     }
 }
 
@@ -1501,7 +1635,10 @@ async fn fetch_intelligence(
     let mut span = tracer.start("fetch_intelligence".to_string());
     span.set_attribute(KeyValue::new("package.name", package.clone()));
     span.set_attribute(KeyValue::new("ecosystem", format!("{:?}", ecosystem)));
-    span.set_attribute(KeyValue::new("version", version.clone().unwrap_or_default()));
+    span.set_attribute(KeyValue::new(
+        "version",
+        version.clone().unwrap_or_default(),
+    ));
 
     let (npm_result, osv_result) = tokio::join!(
         fetch_npm_registry(client, &package, ecosystem),
@@ -1513,7 +1650,10 @@ async fn fetch_intelligence(
     let osv_advisories = osv_result.unwrap_or_default();
 
     span.set_attribute(KeyValue::new("npm.found", publish_age.is_some()));
-    span.set_attribute(KeyValue::new("osv.advisory_count", osv_advisories.len() as i64));
+    span.set_attribute(KeyValue::new(
+        "osv.advisory_count",
+        osv_advisories.len() as i64,
+    ));
 
     Ok(PackageIntelligence {
         package,
@@ -1533,8 +1673,14 @@ async fn fetch_npm_registry(
     client: &Client,
     package: &str,
     ecosystem: Ecosystem,
-) -> Result<(Option<u64>, bool, bool, bool, bool, Option<String>), Box<dyn std::error::Error + Send + Sync>> {
-    if !matches!(ecosystem, Ecosystem::npm | Ecosystem::pnpm | Ecosystem::yarn | Ecosystem::bun) {
+) -> Result<
+    (Option<u64>, bool, bool, bool, bool, Option<String>),
+    Box<dyn std::error::Error + Send + Sync>,
+> {
+    if !matches!(
+        ecosystem,
+        Ecosystem::npm | Ecosystem::pnpm | Ecosystem::yarn | Ecosystem::bun
+    ) {
         return Ok((None, false, false, false, false, None));
     }
 
@@ -1547,7 +1693,10 @@ async fn fetch_npm_registry(
     span.set_attribute(KeyValue::new("http.url", url.clone()));
 
     let resp = client.get(&url).send().await?;
-    span.set_attribute(KeyValue::new("http.status_code", resp.status().as_u16() as i64));
+    span.set_attribute(KeyValue::new(
+        "http.status_code",
+        resp.status().as_u16() as i64,
+    ));
 
     if !resp.status().is_success() {
         span.set_status(Status::error(format!("HTTP {}", resp.status())));
@@ -1560,12 +1709,10 @@ async fn fetch_npm_registry(
         .and_then(|t| t.get("latest"))
         .and_then(|t| t.as_str())
         .and_then(|ts| {
-            chrono::DateTime::parse_from_rfc3339(ts)
-                .ok()
-                .map(|dt| {
-                    let now = chrono::Utc::now();
-                    (now - dt.with_timezone(&chrono::Utc)).num_seconds() as u64
-                })
+            chrono::DateTime::parse_from_rfc3339(ts).ok().map(|dt| {
+                let now = chrono::Utc::now();
+                (now - dt.with_timezone(&chrono::Utc)).num_seconds() as u64
+            })
         });
 
     let latest_version = json
@@ -1575,7 +1722,9 @@ async fn fetch_npm_registry(
         .map(|s| s.to_string())
         .unwrap_or_else(|| "latest".to_string());
 
-    let version_data = json.get("versions").and_then(|v| v.get(latest_version.as_str()));
+    let version_data = json
+        .get("versions")
+        .and_then(|v| v.get(latest_version.as_str()));
 
     let has_postinstall = version_data
         .and_then(|v| v.get("scripts"))
@@ -1612,7 +1761,14 @@ async fn fetch_npm_registry(
     span.set_attribute(KeyValue::new("npm.has_postinstall", has_postinstall));
     span.set_attribute(KeyValue::new("npm.has_provenance", has_provenance));
 
-    Ok((publish_age, has_postinstall, has_prepare, has_install, has_provenance, license))
+    Ok((
+        publish_age,
+        has_postinstall,
+        has_prepare,
+        has_install,
+        has_provenance,
+        license,
+    ))
 }
 
 async fn fetch_osv_advisories(
@@ -1671,7 +1827,10 @@ async fn fetch_osv_advisories(
         .send()
         .await?;
 
-    span.set_attribute(KeyValue::new("http.status_code", resp.status().as_u16() as i64));
+    span.set_attribute(KeyValue::new(
+        "http.status_code",
+        resp.status().as_u16() as i64,
+    ));
 
     if !resp.status().is_success() {
         span.set_status(Status::error(format!("HTTP {}", resp.status())));
@@ -1679,7 +1838,9 @@ async fn fetch_osv_advisories(
     }
 
     #[derive(serde::Deserialize)]
-    struct OsvResponse { vulns: Option<Vec<OsvVuln>> }
+    struct OsvResponse {
+        vulns: Option<Vec<OsvVuln>>,
+    }
 
     #[derive(serde::Deserialize)]
     struct OsvVuln {
@@ -1691,10 +1852,14 @@ async fn fetch_osv_advisories(
     }
 
     #[derive(serde::Deserialize)]
-    struct OsvSeverity { score: Option<String> }
+    struct OsvSeverity {
+        score: Option<String>,
+    }
 
     #[derive(serde::Deserialize)]
-    struct OsvDatabaseSpecific { severity: Option<String> }
+    struct OsvDatabaseSpecific {
+        severity: Option<String>,
+    }
 
     let osv_resp: OsvResponse = resp.json().await.unwrap_or(OsvResponse { vulns: None });
 
@@ -1708,7 +1873,10 @@ async fn fetch_osv_advisories(
             let severity = v
                 .database_specific
                 .and_then(|d| d.severity)
-                .or_else(|| v.severity.and_then(|mut entries| entries.pop().and_then(|e| e.score)))
+                .or_else(|| {
+                    v.severity
+                        .and_then(|mut entries| entries.pop().and_then(|e| e.score))
+                })
                 .unwrap_or_else(|| "unknown".to_string());
             kairo_core::OsvAdvisory {
                 id: v.id,

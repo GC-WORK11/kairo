@@ -6,13 +6,7 @@ pub const BLOCKED_PACKAGES: &[&str] = &[
     "flatmap-stream",
 ];
 
-const CRITICAL_PACKAGES: &[&str] = &[
-    "express",
-    "lodash",
-    "axios",
-    "ws",
-    "minimist",
-];
+const CRITICAL_PACKAGES: &[&str] = &["express", "lodash", "axios", "ws", "minimist"];
 
 /// CVSS-flavored ordering: CRITICAL > HIGH > MEDIUM/MODERATE > LOW > unknown.
 fn severity_rank(severity: &str) -> u8 {
@@ -73,8 +67,7 @@ pub fn decide(_action: &Action, intelligence: &PackageIntelligence) -> Verdict {
                 title: "Fresh high-risk package install".to_string(),
                 summary: format!(
                     "Package {} was published {} seconds ago and may not have been audited yet.",
-                    intelligence.package,
-                    age
+                    intelligence.package, age
                 ),
                 recommended_action: Some("Pin a known stable version or wait 24h.".to_string()),
                 safe_command: None,
@@ -103,8 +96,7 @@ pub fn decide(_action: &Action, intelligence: &PackageIntelligence) -> Verdict {
             title: "Package with lifecycle scripts".to_string(),
             summary: format!(
                 "Package {} has a {} script that will execute during installation.",
-                intelligence.package,
-                script_type
+                intelligence.package, script_type
             ),
             recommended_action: Some("Review the package contents before installing.".to_string()),
             safe_command: None,
@@ -209,15 +201,15 @@ pub fn decide(_action: &Action, intelligence: &PackageIntelligence) -> Verdict {
         }
 
         // Check for proprietary licenses
-        if license_upper.contains("PROPRIETARY") || license_upper.contains("CLOSED") || license_upper.contains("COMMERCIAL") {
+        if license_upper.contains("PROPRIETARY")
+            || license_upper.contains("CLOSED")
+            || license_upper.contains("COMMERCIAL")
+        {
             return Verdict {
                 verdict: VerdictType::Warn,
                 risk_score: 50,
                 title: "Proprietary license detected".to_string(),
-                summary: format!(
-                    "Package {} has a proprietary license: {}.",
-                    pkg, license
-                ),
+                summary: format!("Package {} has a proprietary license: {}.", pkg, license),
                 recommended_action: Some("Review the license terms before installing.".to_string()),
                 safe_command: None,
                 evidence: vec![Evidence {
@@ -255,7 +247,9 @@ pub fn decide(_action: &Action, intelligence: &PackageIntelligence) -> Verdict {
                     "Package {} has a {} license which may have compatibility implications.",
                     pkg, license
                 ),
-                recommended_action: Some("Review license compatibility with your project.".to_string()),
+                recommended_action: Some(
+                    "Review license compatibility with your project.".to_string(),
+                ),
                 safe_command: None,
                 evidence: vec![Evidence {
                     evidence_type: "license".to_string(),
@@ -289,10 +283,7 @@ pub fn decide(_action: &Action, intelligence: &PackageIntelligence) -> Verdict {
         verdict: VerdictType::Allow,
         risk_score: 5,
         title: "Package appears safe".to_string(),
-        summary: format!(
-            "No risk factors detected for {}.",
-            intelligence.package
-        ),
+        summary: format!("No risk factors detected for {}.", intelligence.package),
         recommended_action: None,
         safe_command: None,
         evidence: vec![],
@@ -398,7 +389,9 @@ mod tests {
     #[test]
     fn test_30_minutes_is_not_fresh() {
         let action = Action::test_package(Ecosystem::npm, "some-package", "latest");
-        let intel = PackageIntelligence::test_package("some-package").with_age(1800).with_license("MIT");
+        let intel = PackageIntelligence::test_package("some-package")
+            .with_age(1800)
+            .with_license("MIT");
         let verdict = decide(&action, &intel);
         assert_eq!(verdict.verdict, VerdictType::Allow);
     }
@@ -406,7 +399,9 @@ mod tests {
     #[test]
     fn test_old_package_allowed() {
         let action = Action::test_package(Ecosystem::npm, "old-package", "1.0.0");
-        let intel = PackageIntelligence::test_package("old-package").with_age(86400).with_license("MIT");
+        let intel = PackageIntelligence::test_package("old-package")
+            .with_age(86400)
+            .with_license("MIT");
         let verdict = decide(&action, &intel);
         assert_eq!(verdict.verdict, VerdictType::Allow);
     }
@@ -562,7 +557,10 @@ mod tests {
         let intel = PackageIntelligence::test_package("newpkg").with_age(300);
         let verdict = decide(&action, &intel);
         assert!(!verdict.evidence.is_empty());
-        assert!(verdict.evidence.iter().any(|e| e.evidence_type == "publish_age"));
+        assert!(verdict
+            .evidence
+            .iter()
+            .any(|e| e.evidence_type == "publish_age"));
     }
 
     #[test]
@@ -613,7 +611,9 @@ mod tests {
 
         // Old safe package = low risk
         let action = Action::test_package(Ecosystem::npm, "old-safe-pkg", "1.0.0");
-        let intel = PackageIntelligence::test_package("old-safe-pkg").with_age(86400 * 30).with_license("MIT");
+        let intel = PackageIntelligence::test_package("old-safe-pkg")
+            .with_age(86400 * 30)
+            .with_license("MIT");
         let verdict = decide(&action, &intel);
         assert!(verdict.risk_score < 30);
     }
@@ -629,7 +629,10 @@ mod tests {
         let verdict = decide(&action, &intel);
         assert_eq!(verdict.verdict, VerdictType::Warn);
         assert!(verdict.title.contains("GPL"));
-        assert!(verdict.evidence.iter().any(|e| e.evidence_type == "license"));
+        assert!(verdict
+            .evidence
+            .iter()
+            .any(|e| e.evidence_type == "license"));
     }
 
     #[test]

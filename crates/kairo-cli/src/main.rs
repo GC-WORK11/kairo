@@ -9,12 +9,15 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-const SUPPORTED_ECOSYSTEMS: &[&str] = &["npm", "pnpm", "yarn", "bun", "pip", "cargo", "go", "docker"];
+const SUPPORTED_ECOSYSTEMS: &[&str] =
+    &["npm", "pnpm", "yarn", "bun", "pip", "cargo", "go", "docker"];
 const BLOCKLIST_FILE: &str = "blocklist.json";
 const TRUST_FILE: &str = "trust.json";
 
 fn get_config_dir() -> PathBuf {
-    dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("kairo")
+    dirs::config_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("kairo")
 }
 
 fn get_trust_path() -> PathBuf {
@@ -48,7 +51,9 @@ fn is_trusted(package: &str) -> bool {
 }
 
 fn get_blocklist_path() -> PathBuf {
-    std::env::current_dir().unwrap_or_default().join(BLOCKLIST_FILE)
+    std::env::current_dir()
+        .unwrap_or_default()
+        .join(BLOCKLIST_FILE)
 }
 
 fn read_local_blocklist() -> Vec<String> {
@@ -88,7 +93,8 @@ fn print_completion_script(shell: Shell) {
     clap_complete::generate(shell, &mut cmd, "kairo", &mut std::io::stdout());
 
     let install_instructions = match shell {
-        Shell::Bash => r#"
+        Shell::Bash => {
+            r#"
 # Install bash completions
 
 # For current session, run:
@@ -102,8 +108,10 @@ fn print_completion_script(shell: Shell) {
 
 # For system-wide installation (requires root):
 #   sudo kairo completion bash > /etc/bash_completion.d/kairo
-"#,
-        Shell::Zsh => r#"
+"#
+        }
+        Shell::Zsh => {
+            r#"
 # Install zsh completions
 
 # For current session, run:
@@ -122,8 +130,10 @@ fn print_completion_script(shell: Shell) {
 
 # Then restart your shell or run:
 #   autoload -U compinit; compinit
-"#,
-        Shell::Fish => r#"
+"#
+        }
+        Shell::Fish => {
+            r#"
 # Install fish completions
 
 # For current session, run:
@@ -134,7 +144,8 @@ fn print_completion_script(shell: Shell) {
 
 # For system-wide installation (requires root):
 #   sudo kairo completion fish > /etc/fish/completions/kairo.fish
-"#,
+"#
+        }
         _ => "",
     };
 
@@ -154,7 +165,10 @@ fn detect_ecosystem() -> Option<String> {
     if fs::metadata("go.mod").is_ok() {
         return Some("go".to_string());
     }
-    if fs::metadata("Dockerfile").is_ok() || fs::metadata("docker-compose.yml").is_ok() || fs::metadata("docker-compose.yaml").is_ok() {
+    if fs::metadata("Dockerfile").is_ok()
+        || fs::metadata("docker-compose.yml").is_ok()
+        || fs::metadata("docker-compose.yaml").is_ok()
+    {
         return Some("docker".to_string());
     }
     None
@@ -377,7 +391,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
 
     match cli.command {
-        Commands::Check { command, json_output } => {
+        Commands::Check {
+            command,
+            json_output,
+        } => {
             let cmd = match command {
                 Some(c) => c,
                 None => {
@@ -392,7 +409,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             };
             let verdict = check_command(&cmd).await?;
             if json_output {
-                println!("{}", serde_json::to_string(&verdict).unwrap_or_else(|_| r#"{"error":"Failed to serialize verdict"}"#.to_string()));
+                println!(
+                    "{}",
+                    serde_json::to_string(&verdict).unwrap_or_else(|_| {
+                        r#"{"error":"Failed to serialize verdict"}"#.to_string()
+                    })
+                );
             } else {
                 print_verdict(&verdict, &cmd);
             }
@@ -435,30 +457,33 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         } => {
             let eco = match ecosystem {
                 Some(e) => e,
-                None => {
-                    match detect_ecosystem() {
-                        Some(detected) => {
-                            if !json_output {
-                                println!("Auto-detected ecosystem: {}", detected);
-                            }
-                            detected
+                None => match detect_ecosystem() {
+                    Some(detected) => {
+                        if !json_output {
+                            println!("Auto-detected ecosystem: {}", detected);
                         }
-                        None => {
-                            if json_output {
-                                println!("{{\"error\": \"Could not auto-detect ecosystem. Please specify one: npm, pnpm, yarn, bun, pip, cargo, go, docker\"}}");
-                            } else {
-                                eprintln!("Could not auto-detect ecosystem. Please specify one:");
-                                print_ecosystems_help();
-                            }
-                            std::process::exit(1);
-                        }
+                        detected
                     }
-                }
+                    None => {
+                        if json_output {
+                            println!("{{\"error\": \"Could not auto-detect ecosystem. Please specify one: npm, pnpm, yarn, bun, pip, cargo, go, docker\"}}");
+                        } else {
+                            eprintln!("Could not auto-detect ecosystem. Please specify one:");
+                            print_ecosystems_help();
+                        }
+                        std::process::exit(1);
+                    }
+                },
             };
             let verdict = check_package(&eco, &package, &version).await?;
             let command_str = format!("{} add {}@{}", eco, package, version);
             if json_output {
-                println!("{}", serde_json::to_string(&verdict).unwrap_or_else(|_| r#"{"error":"Failed to serialize verdict"}"#.to_string()));
+                println!(
+                    "{}",
+                    serde_json::to_string(&verdict).unwrap_or_else(|_| {
+                        r#"{"error":"Failed to serialize verdict"}"#.to_string()
+                    })
+                );
             } else {
                 print_verdict(&verdict, &command_str);
             }
@@ -466,35 +491,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Commands::Doctor => {
             doctor().await?;
         }
-        Commands::Blocklist { command } => {
-            match command {
-                BlocklistCommand::List => {
-                    blocklist_list();
-                }
-                BlocklistCommand::Add { package } => {
-                    blocklist_add(&package)?;
-                }
-                BlocklistCommand::Remove { package } => {
-                    blocklist_remove(&package)?;
-                }
-                BlocklistCommand::Check { package } => {
-                    blocklist_check(&package);
-                }
+        Commands::Blocklist { command } => match command {
+            BlocklistCommand::List => {
+                blocklist_list();
             }
-        }
-        Commands::Trust { command } => {
-            match command {
-                TrustCommand::List => {
-                    trust_list();
-                }
-                TrustCommand::Add { package } => {
-                    trust_add(&package)?;
-                }
-                TrustCommand::Remove { package } => {
-                    trust_remove(&package)?;
-                }
+            BlocklistCommand::Add { package } => {
+                blocklist_add(&package)?;
             }
-        }
+            BlocklistCommand::Remove { package } => {
+                blocklist_remove(&package)?;
+            }
+            BlocklistCommand::Check { package } => {
+                blocklist_check(&package);
+            }
+        },
+        Commands::Trust { command } => match command {
+            TrustCommand::List => {
+                trust_list();
+            }
+            TrustCommand::Add { package } => {
+                trust_add(&package)?;
+            }
+            TrustCommand::Remove { package } => {
+                trust_remove(&package)?;
+            }
+        },
         Commands::Version { check } => {
             version(check).await?;
         }
@@ -504,27 +525,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 std::process::exit(1);
             }
         }
-        Commands::Completion { command } => {
-            match command {
-                CompletionCommand::Bash => print_completion_script(Shell::Bash),
-                CompletionCommand::Zsh => print_completion_script(Shell::Zsh),
-                CompletionCommand::Fish => print_completion_script(Shell::Fish),
-            }
-        }
-        Commands::Docker { command } => {
-            match command {
-                DockerCommand::Scan { image, json_output } => {
-                    let verdict = scan_docker_image(&image).await?;
-                    let command_str = format!("docker pull {}", image);
-                    if json_output {
-                        println!("{}", serde_json::to_string(&verdict).unwrap_or_else(|_| r#"{"error":"Failed to serialize verdict"}"#.to_string()));
-                    } else {
-                        print_verdict(&verdict, &command_str);
-                    }
+        Commands::Completion { command } => match command {
+            CompletionCommand::Bash => print_completion_script(Shell::Bash),
+            CompletionCommand::Zsh => print_completion_script(Shell::Zsh),
+            CompletionCommand::Fish => print_completion_script(Shell::Fish),
+        },
+        Commands::Docker { command } => match command {
+            DockerCommand::Scan { image, json_output } => {
+                let verdict = scan_docker_image(&image).await?;
+                let command_str = format!("docker pull {}", image);
+                if json_output {
+                    println!(
+                        "{}",
+                        serde_json::to_string(&verdict).unwrap_or_else(|_| {
+                            r#"{"error":"Failed to serialize verdict"}"#.to_string()
+                        })
+                    );
+                } else {
+                    print_verdict(&verdict, &command_str);
                 }
             }
-        }
-        Commands::GitScan { unstaged, json_output } => {
+        },
+        Commands::GitScan {
+            unstaged,
+            json_output,
+        } => {
             let result = git_scan(unstaged).await?;
             if json_output {
                 println!("{}", serde_json::to_string(&result).unwrap_or_else(|_| r#"{"error":"Failed to serialize result"}"#.to_string()));
@@ -538,7 +563,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Commands::Update => {
             check_for_updates(false).await?;
         }
-        Commands::PipAudit { requirements_path, json_output } => {
+        Commands::PipAudit {
+            requirements_path,
+            json_output,
+        } => {
             pip_audit(requirements_path, json_output).await?;
         }
         Commands::Watch { path } => {
@@ -550,13 +578,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Commands::Import { input } => {
             import_data(&input)?;
         }
-        Commands::Config { command } => {
-            match command {
-                ConfigCommand::Validate => {
-                    config_validate();
-                }
+        Commands::Config { command } => match command {
+            ConfigCommand::Validate => {
+                config_validate();
             }
-        }
+        },
         Commands::Stats => {
             stats().await?;
         }
@@ -622,7 +648,8 @@ async fn check_package(
                 "Unknown ecosystem '{}'. Supported: {}",
                 ecosystem,
                 SUPPORTED_ECOSYSTEMS.join(", ")
-            ).into());
+            )
+            .into());
         }
     };
     let action = Action {
@@ -673,7 +700,11 @@ fn parse_docker_image(image_str: &str) -> ParsedImage {
         (rest.to_string(), "latest".to_string())
     };
 
-    ParsedImage { registry, image, tag }
+    ParsedImage {
+        registry,
+        image,
+        tag,
+    }
 }
 
 async fn scan_docker_image(image_str: &str) -> Result<VerdictResponse, Box<dyn std::error::Error>> {
@@ -798,9 +829,9 @@ fn print_verdict(verdict: &VerdictResponse, command: &str) {
     let risk = verdict.risk_score;
 
     let verdict_color = match verdict.verdict.to_uppercase().as_str() {
-        "ALLOW" => "\x1b[32m",  // green
-        "WARN" => "\x1b[33m",   // yellow
-        "BLOCK" => "\x1b[31m",  // red
+        "ALLOW" => "\x1b[32m", // green
+        "WARN" => "\x1b[33m",  // yellow
+        "BLOCK" => "\x1b[31m", // red
         _ => "\x1b[0m",
     };
     let reset = "\x1b[0m";
@@ -813,8 +844,14 @@ fn print_verdict(verdict: &VerdictResponse, command: &str) {
         "║  VERDICT    {}{:8}{}                                  ║",
         verdict_color, verdict_display, reset
     );
-    println!("║  RISK       {:3} / 100                                       ║", risk);
-    println!("║  TITLE      {}                            ║", truncate(&verdict.title, 50));
+    println!(
+        "║  RISK       {:3} / 100                                       ║",
+        risk
+    );
+    println!(
+        "║  TITLE      {}                            ║",
+        truncate(&verdict.title, 50)
+    );
     println!("╠══════════════════════════════════════════════════════════╣");
     println!("║  {}", truncate(command, 60));
     println!("╠══════════════════════════════════════════════════════════╣");
@@ -865,8 +902,16 @@ fn wrap_text(text: &str, max_len: usize) -> Vec<String> {
 
 async fn execute_command(command: &str) -> Result<(), Box<dyn std::error::Error>> {
     println!("\n▶ Executing: {}", command);
-    let shell = if cfg!(target_os = "windows") { "cmd" } else { "sh" };
-    let flag = if cfg!(target_os = "windows") { "/C" } else { "-c" };
+    let shell = if cfg!(target_os = "windows") {
+        "cmd"
+    } else {
+        "sh"
+    };
+    let flag = if cfg!(target_os = "windows") {
+        "/C"
+    } else {
+        "-c"
+    };
 
     let output = Command::new(shell)
         .arg(flag)
@@ -899,7 +944,10 @@ async fn doctor() -> Result<(), Box<dyn std::error::Error>> {
             println!("⚠️  Decision Server: returned {}", resp.status());
         }
         Err(e) => {
-            println!("❌ Decision Server: not reachable at {} — {}", SERVER_URL, e);
+            println!(
+                "❌ Decision Server: not reachable at {} — {}",
+                SERVER_URL, e
+            );
             println!("   Run: cargo run -p kairo-server");
         }
     }
@@ -1040,8 +1088,14 @@ async fn check_for_updates(silent: bool) -> Result<(), Box<dyn std::error::Error
             println!("╔══════════════════════════════════════════════════════════╗");
             println!("║  KAIRO UPDATE CHECK                                      ║");
             println!("╠══════════════════════════════════════════════════════════╣");
-            println!("║  Current version: {}                                     ║", CURRENT_VERSION);
-            println!("║  Latest version:  {}                                     ║", latest_version);
+            println!(
+                "║  Current version: {}                                     ║",
+                CURRENT_VERSION
+            );
+            println!(
+                "║  Latest version:  {}                                     ║",
+                latest_version
+            );
             println!("║                                                          ║");
             println!("║  You are up to date!                                      ║");
             println!("╚══════════════════════════════════════════════════════════╝");
@@ -1053,7 +1107,10 @@ async fn check_for_updates(silent: bool) -> Result<(), Box<dyn std::error::Error
     // Find binary assets
     let mut download_urls: Vec<String> = Vec::new();
     for asset in &release.assets {
-        if asset.name.contains("kairo") || asset.name.contains(".tar.gz") || asset.name.contains(".zip") {
+        if asset.name.contains("kairo")
+            || asset.name.contains(".tar.gz")
+            || asset.name.contains(".zip")
+        {
             download_urls.push(asset.browser_download_url.clone());
         }
     }
@@ -1063,13 +1120,22 @@ async fn check_for_updates(silent: bool) -> Result<(), Box<dyn std::error::Error
         println!("╔══════════════════════════════════════════════════════════╗");
         println!("║  KAIRO UPDATE CHECK                                      ║");
         println!("╠══════════════════════════════════════════════════════════╣");
-        println!("║  Current version: {}                                     ║", CURRENT_VERSION);
-        println!("║  Latest version:  {}                                     ║", latest_version);
+        println!(
+            "║  Current version: {}                                     ║",
+            CURRENT_VERSION
+        );
+        println!(
+            "║  Latest version:  {}                                     ║",
+            latest_version
+        );
         println!("║                                                          ║");
         println!("║  A new release is available!                             ║");
         println!("║                                                          ║");
         if let Some(name) = &release.name {
-            println!("║  Release: {}                                      ║", truncate(name, 50));
+            println!(
+                "║  Release: {}                                      ║",
+                truncate(name, 50)
+            );
         }
         println!("╠══════════════════════════════════════════════════════════╣");
         println!("║  RELEASE NOTES                                           ║");
@@ -1150,8 +1216,14 @@ fn blocklist_check(package: &str) {
     let blocked = is_blocked(package);
 
     println!("\n🔍 Block list check for: {}", package);
-    println!("  In hardcoded list: {}", if in_hardcoded { "YES" } else { "no" });
-    println!("  In local blocklist.json: {}", if in_local { "YES" } else { "no" });
+    println!(
+        "  In hardcoded list: {}",
+        if in_hardcoded { "YES" } else { "no" }
+    );
+    println!(
+        "  In local blocklist.json: {}",
+        if in_local { "YES" } else { "no" }
+    );
     println!("  Blocked: {}", if blocked { "YES" } else { "no" });
     println!();
 
@@ -1242,9 +1314,9 @@ impl RichPackageResult {
             return "\x1b[36m"; // cyan for trusted
         }
         match self.verdict.to_uppercase().as_str() {
-            "ALLOW" => "\x1b[32m",  // green
-            "WARN" => "\x1b[33m",   // yellow
-            "BLOCK" => "\x1b[31m",  // red
+            "ALLOW" => "\x1b[32m", // green
+            "WARN" => "\x1b[33m",  // yellow
+            "BLOCK" => "\x1b[31m", // red
             _ => "\x1b[0m",
         }
     }
@@ -1274,7 +1346,10 @@ impl RichPackageResult {
 
 fn print_rich_scan_header(path: &str, total_packages: usize) {
     println!();
-    println!("\x1b[1;36m╭\x1b[0m \x1b[1mScanning\x1b[0m {} \x1b[2mpackages in\x1b[0m {}", total_packages, path);
+    println!(
+        "\x1b[1;36m╭\x1b[0m \x1b[1mScanning\x1b[0m {} \x1b[2mpackages in\x1b[0m {}",
+        total_packages, path
+    );
     println!("\x1b[36m│\x1b[0m");
 }
 
@@ -1287,10 +1362,17 @@ fn print_rich_ecosystem_header(ecosystem: &str, count: usize, icon: &str) {
         "docker" => "Docker Images",
         _ => ecosystem,
     };
-    println!("\x1b[36m├──\x1b[0m \x1b[1m{}\x1b[0m \x1b[2m{} {}\x1b[0m", icon, count, eco_label);
+    println!(
+        "\x1b[36m├──\x1b[0m \x1b[1m{}\x1b[0m \x1b[2m{} {}\x1b[0m",
+        icon, count, eco_label
+    );
 }
 
-fn print_rich_package_result(result: &RichPackageResult, is_last: bool, base_indent: &str) -> String {
+fn print_rich_package_result(
+    result: &RichPackageResult,
+    is_last: bool,
+    base_indent: &str,
+) -> String {
     let indent = if is_last { "└──" } else { "├──" };
     let child_indent = if is_last { "   " } else { "│  " };
 
@@ -1302,13 +1384,26 @@ fn print_rich_package_result(result: &RichPackageResult, is_last: bool, base_ind
     let symbol = result.verdict_symbol();
     let status = result.status_text();
 
-    println!("\x1b[36m{}\x1b[0m {}\x1b[1m{}\x1b[0m{}\x1b[2m{}\x1b[0m {}", base_indent, indent, color, pkg_display, dots, symbol);
+    println!(
+        "\x1b[36m{}\x1b[0m {}\x1b[1m{}\x1b[0m{}\x1b[2m{}\x1b[0m {}",
+        base_indent, indent, color, pkg_display, dots, symbol
+    );
 
     if !result.trusted && result.title != "Trusted package" && !result.title.is_empty() {
-        println!("\x1b[36m{}\x1b[0m {}\x1b[2m  {}{}\x1b[0m {}\x1b[2m{}\x1b[0m",
-            base_indent, child_indent, color, result.verdict.to_uppercase(), result.risk_score, status);
+        println!(
+            "\x1b[36m{}\x1b[0m {}\x1b[2m  {}{}\x1b[0m {}\x1b[2m{}\x1b[0m",
+            base_indent,
+            child_indent,
+            color,
+            result.verdict.to_uppercase(),
+            result.risk_score,
+            status
+        );
     } else if result.trusted {
-        println!("\x1b[36m{}\x1b[0m {}\x1b[36m  {}\x1b[0m", base_indent, child_indent, status);
+        println!(
+            "\x1b[36m{}\x1b[0m {}\x1b[36m  {}\x1b[0m",
+            base_indent, child_indent, status
+        );
     }
 
     child_indent.to_string()
@@ -1326,10 +1421,22 @@ fn print_rich_scan_summary(allows: usize, warns: usize, blocks: usize, trusted: 
     let block_color = if blocks > 0 { "\x1b[31m" } else { "\x1b[2m" };
     let trusted_color = if trusted > 0 { "\x1b[36m" } else { "\x1b[2m" };
 
-    println!("    {}✅ ALLOW   \x1b[0m{:>3}\x1b[0m / {}", allow_color, allows, total);
-    println!("    {}⚠️  WARN   \x1b[0m{:>3}\x1b[0m / {}", warn_color, warns, total);
-    println!("    {}🚫 BLOCK  \x1b[0m{:>3}\x1b[0m / {}", block_color, blocks, total);
-    println!("    {}🔐 TRUST  \x1b[0m{:>3}\x1b[0m / {}", trusted_color, trusted, total);
+    println!(
+        "    {}✅ ALLOW   \x1b[0m{:>3}\x1b[0m / {}",
+        allow_color, allows, total
+    );
+    println!(
+        "    {}⚠️  WARN   \x1b[0m{:>3}\x1b[0m / {}",
+        warn_color, warns, total
+    );
+    println!(
+        "    {}🚫 BLOCK  \x1b[0m{:>3}\x1b[0m / {}",
+        block_color, blocks, total
+    );
+    println!(
+        "    {}🔐 TRUST  \x1b[0m{:>3}\x1b[0m / {}",
+        trusted_color, trusted, total
+    );
     println!();
 }
 
@@ -1350,10 +1457,23 @@ fn print_collapsible_details(results: &[RichPackageResult]) {
     for (i, result) in concerning.iter().enumerate() {
         let is_last = i == concerning.len() - 1;
         let color = result.verdict_color();
-        let icon = if result.verdict.to_uppercase() == "BLOCK" { "🚫" } else { "⚠️" };
+        let icon = if result.verdict.to_uppercase() == "BLOCK" {
+            "🚫"
+        } else {
+            "⚠️"
+        };
 
-        println!("\x1b[1m├──\x1b[0m \x1b[1m{}@{}\x1b[0m \x1b[2m({})\x1b[0m", result.name, result.version, result.ecosystem);
-        println!("\x1b[1m│\x1b[0m   {} {} {}\x1b[0m \x1b[1mRisk:\x1b[0m {}/100", icon, color, result.verdict.to_uppercase(), result.risk_score);
+        println!(
+            "\x1b[1m├──\x1b[0m \x1b[1m{}@{}\x1b[0m \x1b[2m({})\x1b[0m",
+            result.name, result.version, result.ecosystem
+        );
+        println!(
+            "\x1b[1m│\x1b[0m   {} {} {}\x1b[0m \x1b[1mRisk:\x1b[0m {}/100",
+            icon,
+            color,
+            result.verdict.to_uppercase(),
+            result.risk_score
+        );
         println!("\x1b[1m│\x1b[0m   \x1b[1mTitle:\x1b[0m {}", result.title);
 
         if !is_last {
@@ -1554,10 +1674,14 @@ async fn scan_project(path: &str) -> Result<ScanResult, Box<dyn std::error::Erro
         go_packages = parse_go_mod(&content);
     }
 
-    let total_packages = npm_packages.len() + cargo_packages.len() + pip_packages.len() + go_packages.len();
+    let total_packages =
+        npm_packages.len() + cargo_packages.len() + pip_packages.len() + go_packages.len();
 
     if total_packages == 0 {
-        return Err("No package.json, Cargo.lock, requirements.txt, or go.mod found. Nothing to scan.".into());
+        return Err(
+            "No package.json, Cargo.lock, requirements.txt, or go.mod found. Nothing to scan."
+                .into(),
+        );
     }
 
     // Print rich header
@@ -1573,7 +1697,10 @@ async fn scan_project(path: &str) -> Result<ScanResult, Box<dyn std::error::Erro
     if !npm_packages.is_empty() {
         print_rich_ecosystem_header("npm", npm_packages.len(), "📦");
         for (i, (name, version)) in npm_packages.iter().enumerate() {
-            let is_last = i == npm_packages.len() - 1 && cargo_packages.is_empty() && pip_packages.is_empty() && go_packages.is_empty();
+            let is_last = i == npm_packages.len() - 1
+                && cargo_packages.is_empty()
+                && pip_packages.is_empty()
+                && go_packages.is_empty();
 
             if is_trusted(name) {
                 let result = RichPackageResult {
@@ -1637,7 +1764,8 @@ async fn scan_project(path: &str) -> Result<ScanResult, Box<dyn std::error::Erro
         let _is_last_eco = pip_packages.is_empty() && go_packages.is_empty();
         print_rich_ecosystem_header("cargo", cargo_packages.len(), "🔧");
         for (i, (name, version)) in cargo_packages.iter().enumerate() {
-            let is_last = i == cargo_packages.len() - 1 && pip_packages.is_empty() && go_packages.is_empty();
+            let is_last =
+                i == cargo_packages.len() - 1 && pip_packages.is_empty() && go_packages.is_empty();
 
             if is_trusted(name) {
                 let result = RichPackageResult {
@@ -1828,11 +1956,20 @@ async fn scan_project(path: &str) -> Result<ScanResult, Box<dyn std::error::Erro
     print_collapsible_details(&all_results);
 
     if blocks > 0 {
-        println!("\x1b[31m❌ {} BLOCKED packages found. Fix before proceeding.\x1b[0m", blocks);
+        println!(
+            "\x1b[31m❌ {} BLOCKED packages found. Fix before proceeding.\x1b[0m",
+            blocks
+        );
     } else if warns > 0 {
-        println!("\x1b[33m⚠️  {} packages flagged as WARN. Review recommended.\x1b[0m", warns);
+        println!(
+            "\x1b[33m⚠️  {} packages flagged as WARN. Review recommended.\x1b[0m",
+            warns
+        );
     } else if trusted > 0 {
-        println!("\x1b[36m🔐 {} trusted packages bypassed server checks.\x1b[0m", trusted);
+        println!(
+            "\x1b[36m🔐 {} trusted packages bypassed server checks.\x1b[0m",
+            trusted
+        );
         println!("\x1b[32m✅ All packages passed.\x1b[0m");
     } else {
         println!("\x1b[32m✅ All packages passed.\x1b[0m");
@@ -1870,13 +2007,9 @@ struct GitScanFinding {
 async fn git_scan(unstaged: bool) -> Result<GitScanResult, Box<dyn std::error::Error>> {
     // Run git diff command
     let diff_output = if unstaged {
-        Command::new("git")
-            .args(["diff"])
-            .output()?
+        Command::new("git").args(["diff"]).output()?
     } else {
-        Command::new("git")
-            .args(["diff", "--cached"])
-            .output()?
+        Command::new("git").args(["diff", "--cached"]).output()?
     };
 
     if !diff_output.status.success() {
@@ -1907,10 +2040,7 @@ async fn git_scan(unstaged: bool) -> Result<GitScanResult, Box<dyn std::error::E
     for file in &changed_files {
         let content = fs::read_to_string(file)?;
         let path_buf = PathBuf::from(file);
-        let ext = path_buf
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("");
+        let ext = path_buf.extension().and_then(|e| e.to_str()).unwrap_or("");
 
         match ext {
             "json" => {
@@ -1926,7 +2056,10 @@ async fn git_scan(unstaged: bool) -> Result<GitScanResult, Box<dyn std::error::E
                             packages_to_scan.push(("npm".to_string(), name, extract_version(&ver)));
                         }
                     }
-                } else if file.ends_with("package-lock.json") || file.ends_with("yarn.lock") || file.ends_with("pnpm-lock.yaml") {
+                } else if file.ends_with("package-lock.json")
+                    || file.ends_with("yarn.lock")
+                    || file.ends_with("pnpm-lock.yaml")
+                {
                     // Lock files - skip individual parsing, rely on package.json
                     continue;
                 }
@@ -1972,8 +2105,15 @@ async fn git_scan(unstaged: bool) -> Result<GitScanResult, Box<dyn std::error::E
     // Print rich header for git scan
     let _changed_str = if unstaged { "unstaged" } else { "staged" };
     println!();
-    println!("\x1b[1;36m╭\x1b[0m \x1b[1mGit Scan\x1b[0m {} changed files, {} packages", changed_files.len(), packages_to_scan.len());
-    println!("\x1b[36m│\x1b[0m \x1b[2mChanged files:\x1b[0m {}", changed_files.join(", "));
+    println!(
+        "\x1b[1;36m╭\x1b[0m \x1b[1mGit Scan\x1b[0m {} changed files, {} packages",
+        changed_files.len(),
+        packages_to_scan.len()
+    );
+    println!(
+        "\x1b[36m│\x1b[0m \x1b[2mChanged files:\x1b[0m {}",
+        changed_files.join(", ")
+    );
     println!("\x1b[36m│\x1b[0m");
 
     let mut all_results: Vec<RichPackageResult> = Vec::new();
@@ -2071,9 +2211,15 @@ async fn git_scan(unstaged: bool) -> Result<GitScanResult, Box<dyn std::error::E
     print_collapsible_details(&all_results);
 
     if blocks > 0 {
-        println!("\x1b[31m❌ {} BLOCKED packages found in changed files.\x1b[0m", blocks);
+        println!(
+            "\x1b[31m❌ {} BLOCKED packages found in changed files.\x1b[0m",
+            blocks
+        );
     } else if warns > 0 {
-        println!("\x1b[33m⚠️  {} packages flagged as WARN in changed files.\x1b[0m", warns);
+        println!(
+            "\x1b[33m⚠️  {} packages flagged as WARN in changed files.\x1b[0m",
+            warns
+        );
     } else {
         println!("\x1b[32m✅ All changed packages passed.\x1b[0m");
     }
@@ -2089,7 +2235,7 @@ async fn git_scan(unstaged: bool) -> Result<GitScanResult, Box<dyn std::error::E
 
 #[cfg(target_os = "linux")]
 async fn daemon_mode() -> Result<(), Box<dyn std::error::Error>> {
-    use inotify::{Inotify, watch_mask};
+    use inotify::{watch_mask, Inotify};
     use std::os::unix::ffi::OsStrExt;
 
     println!("\n🚀 Starting Kairo Daemon Mode");
@@ -2124,7 +2270,10 @@ async fn daemon_mode() -> Result<(), Box<dyn std::error::Error>> {
             _ => {
                 retries += 1;
                 if retries >= max_retries {
-                    eprintln!("Server failed to become ready after {} retries", max_retries);
+                    eprintln!(
+                        "Server failed to become ready after {} retries",
+                        max_retries
+                    );
                     break false;
                 }
                 tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
@@ -2140,7 +2289,11 @@ async fn daemon_mode() -> Result<(), Box<dyn std::error::Error>> {
     // Set up inotify watcher
     println!("Watching for dependency file changes...");
     let mut inotify = Inotify::init()?;
-    let watch_mask = watch_mask::MODIFY | watch_mask::CREATE | watch_mask::DELETE | watch_mask::MOVED_FROM | watch_mask::MOVED_TO;
+    let watch_mask = watch_mask::MODIFY
+        | watch_mask::CREATE
+        | watch_mask::DELETE
+        | watch_mask::MOVED_FROM
+        | watch_mask::MOVED_TO;
 
     // Watch current directory recursively for dependency files
     let cwd = std::env::current_dir()?;
@@ -2180,7 +2333,10 @@ async fn daemon_mode() -> Result<(), Box<dyn std::error::Error>> {
                         match scan_project(&cwd_str).await {
                             Ok(result) => {
                                 if result.blocks > 0 {
-                                    println!("\n⚠️  Scan complete: {} blocked packages found", result.blocks);
+                                    println!(
+                                        "\n⚠️  Scan complete: {} blocked packages found",
+                                        result.blocks
+                                    );
                                 } else {
                                     println!("\n✅ Scan complete: no blocked packages");
                                 }
@@ -2232,24 +2388,33 @@ fn extract_changed_files(diff_content: &str) -> Vec<String> {
         } else if line.starts_with("@@") && !current_file.is_empty() {
             // We've moved past the header, check if this file is a dependency file
             if is_dependency_file(&current_file) && !changed_files.contains(&current_file) {
-                    changed_files.push(current_file.clone());
-                }
+                changed_files.push(current_file.clone());
+            }
             current_file.clear();
             in_diff = false;
-        } else if line.starts_with("new file") || line.starts_with("deleted file") || line.starts_with("index ") {
+        } else if line.starts_with("new file")
+            || line.starts_with("deleted file")
+            || line.starts_with("index ")
+        {
             // These also indicate valid file entries
         }
     }
 
     // Check last file if still in diff
-    if !current_file.is_empty() && is_dependency_file(&current_file) && !changed_files.contains(&current_file) {
-            changed_files.push(current_file);
-        }
+    if !current_file.is_empty()
+        && is_dependency_file(&current_file)
+        && !changed_files.contains(&current_file)
+    {
+        changed_files.push(current_file);
+    }
 
     changed_files
 }
 
-async fn pip_audit(requirements_path: Option<String>, json_output: bool) -> Result<(), Box<dyn std::error::Error>> {
+async fn pip_audit(
+    requirements_path: Option<String>,
+    json_output: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
     let path = match requirements_path {
         Some(p) => PathBuf::from(p),
         None => PathBuf::from("requirements.txt"),
@@ -2270,7 +2435,10 @@ async fn pip_audit(requirements_path: Option<String>, json_output: bool) -> Resu
     }
 
     if !json_output {
-        println!("\n🔍 Auditing {} Python packages against OSV...\n", packages.len());
+        println!(
+            "\n🔍 Auditing {} Python packages against OSV...\n",
+            packages.len()
+        );
     }
 
     let client = Client::builder()
@@ -2290,7 +2458,8 @@ async fn pip_audit(requirements_path: Option<String>, json_output: bool) -> Resu
             "ecosystem": "PyPI"
         });
 
-        match client.post("https://api.osv.dev/v1/query")
+        match client
+            .post("https://api.osv.dev/v1/query")
             .json(&query)
             .send()
             .await
@@ -2319,13 +2488,18 @@ async fn pip_audit(requirements_path: Option<String>, json_output: bool) -> Resu
                         if vuln_count > 0 {
                             total_vulns += vuln_count;
                             for vuln in vulns {
-                                let severity = vuln.severity.and_then(|s| s.score).unwrap_or_else(|| "UNKNOWN".to_string());
+                                let severity = vuln
+                                    .severity
+                                    .and_then(|s| s.score)
+                                    .unwrap_or_else(|| "UNKNOWN".to_string());
                                 let vuln_id = vuln.id.clone();
                                 findings.push(PipAuditFinding {
                                     package: name.clone(),
                                     version: version.clone(),
                                     vuln_id: vuln_id.clone(),
-                                    summary: vuln.summary.unwrap_or_else(|| "No summary".to_string()),
+                                    summary: vuln
+                                        .summary
+                                        .unwrap_or_else(|| "No summary".to_string()),
                                     severity: severity.clone(),
                                 });
                                 if json_output {
@@ -2363,20 +2537,32 @@ async fn pip_audit(requirements_path: Option<String>, json_output: bool) -> Resu
             total_vulnerabilities: usize,
             findings: Vec<PipAuditFinding>,
         }
-        println!("{}", serde_json::to_string(&PipAuditJsonResult {
-            packages_scanned: packages.len(),
-            total_vulnerabilities: total_vulns,
-            findings,
-        })?);
+        println!(
+            "{}",
+            serde_json::to_string(&PipAuditJsonResult {
+                packages_scanned: packages.len(),
+                total_vulnerabilities: total_vulns,
+                findings,
+            })?
+        );
     } else {
         println!("\n╔══════════════════════════════════════════════════════════╗");
         println!("║  PIP AUDIT RESULTS                                     ║");
         println!("╠══════════════════════════════════════════════════════════╣");
-        println!("║  Packages scanned: {:3}                                   ║", packages.len());
-        println!("║  Vulnerabilities: {:3}                                   ║", total_vulns);
+        println!(
+            "║  Packages scanned: {:3}                                   ║",
+            packages.len()
+        );
+        println!(
+            "║  Vulnerabilities: {:3}                                   ║",
+            total_vulns
+        );
         println!("╚══════════════════════════════════════════════════════════╝");
         if total_vulns > 0 {
-            println!("\n❌ {} vulnerabilities found. Run with --json for details.", total_vulns);
+            println!(
+                "\n❌ {} vulnerabilities found. Run with --json for details.",
+                total_vulns
+            );
             return Err("Vulnerabilities found".into());
         } else {
             println!("\n✅ No vulnerabilities found.");
@@ -2397,7 +2583,7 @@ struct PipAuditFinding {
 
 #[cfg(target_os = "linux")]
 async fn watch_project(path: &str) -> Result<(), Box<dyn std::error::Error>> {
-    use inotify::{Inotify, watch_mask};
+    use inotify::{watch_mask, Inotify};
     use std::os::unix::ffi::OsStrExt;
 
     let watch_path = PathBuf::from(path);
@@ -2416,7 +2602,10 @@ async fn watch_project(path: &str) -> Result<(), Box<dyn std::error::Error>> {
     match scan_project(&watch_path.to_string_lossy()).await {
         Ok(result) => {
             if result.blocks > 0 {
-                println!("\n⚠️  Initial scan complete: {} blocked packages found", result.blocks);
+                println!(
+                    "\n⚠️  Initial scan complete: {} blocked packages found",
+                    result.blocks
+                );
             } else {
                 println!("\n✅ Initial scan complete: no blocked packages");
             }
@@ -2429,7 +2618,11 @@ async fn watch_project(path: &str) -> Result<(), Box<dyn std::error::Error>> {
 
     // Set up inotify watcher
     let mut inotify = Inotify::init()?;
-    let watch_mask = watch_mask::MODIFY | watch_mask::CREATE | watch_mask::DELETE | watch_mask::MOVED_FROM | watch_mask::MOVED_TO;
+    let watch_mask = watch_mask::MODIFY
+        | watch_mask::CREATE
+        | watch_mask::DELETE
+        | watch_mask::MOVED_FROM
+        | watch_mask::MOVED_TO;
     inotify.add_watch(&watch_path, watch_mask)?;
 
     // Also watch subdirectories for lock files
@@ -2461,7 +2654,10 @@ async fn watch_project(path: &str) -> Result<(), Box<dyn std::error::Error>> {
                         match scan_project(&watch_path.to_string_lossy()).await {
                             Ok(result) => {
                                 if result.blocks > 0 {
-                                    println!("\n⚠️  Scan complete: {} blocked packages found", result.blocks);
+                                    println!(
+                                        "\n⚠️  Scan complete: {} blocked packages found",
+                                        result.blocks
+                                    );
                                 } else {
                                     println!("\n✅ Scan complete: no blocked packages");
                                 }
@@ -2485,13 +2681,24 @@ async fn watch_project(path: &str) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[cfg(target_os = "linux")]
-fn watch_directory_recursive(inotify: &mut inotify::Inotify, path: &PathBuf, mask: inotify::WatchMask) -> Result<(), Box<dyn std::error::Error>> {
+fn watch_directory_recursive(
+    inotify: &mut inotify::Inotify,
+    path: &PathBuf,
+    mask: inotify::WatchMask,
+) -> Result<(), Box<dyn std::error::Error>> {
     for entry in fs::read_dir(path)? {
         let entry = entry?;
         let entry_path = entry.path();
         if entry_path.is_dir() {
             // Skip common directories that don't contain dependency files
-            let skip_dirs = ["node_modules", ".git", "target", "__pycache__", ".venv", "venv"];
+            let skip_dirs = [
+                "node_modules",
+                ".git",
+                "target",
+                "__pycache__",
+                ".venv",
+                "venv",
+            ];
             if let Some(name) = entry_path.file_name().and_then(|n| n.to_str()) {
                 if !skip_dirs.contains(&name) {
                     inotify.add_watch(&entry_path, mask)?;
@@ -2532,7 +2739,10 @@ fn export_data(output_path: &str) -> Result<(), Box<dyn std::error::Error>> {
 
     println!("Exported to {}", output_path);
     println!("  - Trust list: {} packages", export.trust_list.len());
-    println!("  - Local blocklist: {} packages", export.local_blocklist.len());
+    println!(
+        "  - Local blocklist: {} packages",
+        export.local_blocklist.len()
+    );
 
     Ok(())
 }
@@ -2564,8 +2774,16 @@ fn import_data(input_path: &str) -> Result<(), Box<dyn std::error::Error>> {
     write_local_blocklist(&blocklist)?;
 
     println!("Imported from {}", input_path);
-    println!("  - Trust list: {} packages added ({} total)", added_trust, trust.len());
-    println!("  - Local blocklist: {} packages added ({} total)", added_blocklist, blocklist.len());
+    println!(
+        "  - Trust list: {} packages added ({} total)",
+        added_trust,
+        trust.len()
+    );
+    println!(
+        "  - Local blocklist: {} packages added ({} total)",
+        added_blocklist,
+        blocklist.len()
+    );
 
     Ok(())
 }
@@ -2580,17 +2798,15 @@ fn config_validate() {
     // Check server.yaml
     let server_yaml_path = config_dir.join("server.yaml");
     match fs::read_to_string(&server_yaml_path) {
-        Ok(content) => {
-            match serde_yaml::from_str::<serde_yaml::Value>(&content) {
-                Ok(_) => {
-                    println!("✅ server.yaml: valid YAML");
-                }
-                Err(e) => {
-                    println!("❌ server.yaml: invalid YAML - {}", e);
-                    issues.push(format!("server.yaml: invalid YAML ({})", e));
-                }
+        Ok(content) => match serde_yaml::from_str::<serde_yaml::Value>(&content) {
+            Ok(_) => {
+                println!("✅ server.yaml: valid YAML");
             }
-        }
+            Err(e) => {
+                println!("❌ server.yaml: invalid YAML - {}", e);
+                issues.push(format!("server.yaml: invalid YAML ({})", e));
+            }
+        },
         Err(_) => {
             println!("⚠️  server.yaml: not found (optional)");
         }
@@ -2599,17 +2815,15 @@ fn config_validate() {
     // Check mcp.yaml
     let mcp_yaml_path = config_dir.join("mcp.yaml");
     match fs::read_to_string(&mcp_yaml_path) {
-        Ok(content) => {
-            match serde_yaml::from_str::<serde_yaml::Value>(&content) {
-                Ok(_) => {
-                    println!("✅ mcp.yaml: valid YAML");
-                }
-                Err(e) => {
-                    println!("❌ mcp.yaml: invalid YAML - {}", e);
-                    issues.push(format!("mcp.yaml: invalid YAML ({})", e));
-                }
+        Ok(content) => match serde_yaml::from_str::<serde_yaml::Value>(&content) {
+            Ok(_) => {
+                println!("✅ mcp.yaml: valid YAML");
             }
-        }
+            Err(e) => {
+                println!("❌ mcp.yaml: invalid YAML - {}", e);
+                issues.push(format!("mcp.yaml: invalid YAML ({})", e));
+            }
+        },
         Err(_) => {
             println!("⚠️  mcp.yaml: not found (optional)");
         }
@@ -2618,17 +2832,15 @@ fn config_validate() {
     // Check trust.json
     let trust_path = get_trust_path();
     match fs::read_to_string(&trust_path) {
-        Ok(content) => {
-            match serde_json::from_str::<serde_json::Value>(&content) {
-                Ok(_) => {
-                    println!("✅ trust.json: valid JSON");
-                }
-                Err(e) => {
-                    println!("❌ trust.json: invalid JSON - {}", e);
-                    issues.push(format!("trust.json: invalid JSON ({})", e));
-                }
+        Ok(content) => match serde_json::from_str::<serde_json::Value>(&content) {
+            Ok(_) => {
+                println!("✅ trust.json: valid JSON");
             }
-        }
+            Err(e) => {
+                println!("❌ trust.json: invalid JSON - {}", e);
+                issues.push(format!("trust.json: invalid JSON ({})", e));
+            }
+        },
         Err(_) => {
             println!("⚠️  trust.json: not found (optional)");
         }
@@ -2638,17 +2850,15 @@ fn config_validate() {
     let blocklist_path = get_blocklist_path();
     if blocklist_path.exists() {
         match fs::read_to_string(&blocklist_path) {
-            Ok(content) => {
-                match serde_json::from_str::<serde_json::Value>(&content) {
-                    Ok(_) => {
-                        println!("✅ blocklist.json: valid JSON");
-                    }
-                    Err(e) => {
-                        println!("❌ blocklist.json: invalid JSON - {}", e);
-                        issues.push(format!("blocklist.json: invalid JSON ({})", e));
-                    }
+            Ok(content) => match serde_json::from_str::<serde_json::Value>(&content) {
+                Ok(_) => {
+                    println!("✅ blocklist.json: valid JSON");
                 }
-            }
+                Err(e) => {
+                    println!("❌ blocklist.json: invalid JSON - {}", e);
+                    issues.push(format!("blocklist.json: invalid JSON ({})", e));
+                }
+            },
             Err(e) => {
                 println!("❌ blocklist.json: could not read - {}", e);
                 issues.push(format!("blocklist.json: could not read ({})", e));
@@ -2704,9 +2914,10 @@ async fn stats() -> Result<(), Box<dyn std::error::Error>> {
         return Err(format!("Server returned error: {}", resp.status()).into());
     }
 
-    let stats: StatsResponse = resp.json().await.map_err(|e| {
-        format!("Invalid response from server: {}", e)
-    })?;
+    let stats: StatsResponse = resp
+        .json()
+        .await
+        .map_err(|e| format!("Invalid response from server: {}", e))?;
 
     let total = stats.total_checks;
     let block = stats.block_count;
@@ -2717,7 +2928,10 @@ async fn stats() -> Result<(), Box<dyn std::error::Error>> {
     println!("╔══════════════════════════════════════════════════════════╗");
     println!("║  KAIRO STATISTICS                                       ║");
     println!("╠══════════════════════════════════════════════════════════╣");
-    println!("║  Total Checks: {:>6}                                    ║", total);
+    println!(
+        "║  Total Checks: {:>6}                                    ║",
+        total
+    );
     println!("╠══════════════════════════════════════════════════════════╣");
 
     // Mini bar chart
@@ -2730,7 +2944,7 @@ async fn stats() -> Result<(), Box<dyn std::error::Error>> {
 
     // Build bar segments
     let block_bar = "\x1b[31m"; // red
-    let warn_bar = "\x1b[33m";  // yellow
+    let warn_bar = "\x1b[33m"; // yellow
     let allow_bar = "\x1b[32m"; // green
     let reset = "\x1b[0m";
 
@@ -2753,9 +2967,18 @@ async fn stats() -> Result<(), Box<dyn std::error::Error>> {
 
     println!("║  {}  ║", truncate(&bar, 58));
     println!("╠══════════════════════════════════════════════════════════╣");
-    println!("║  {}🚫 Block:   {:>5}{}                               ║", block_bar, block, reset);
-    println!("║  {}⚠️  Warn:   {:>5}{}                               ║", warn_bar, warn, reset);
-    println!("║  {}✅ Allow:   {:>5}{}                               ║", allow_bar, allow, reset);
+    println!(
+        "║  {}🚫 Block:   {:>5}{}                               ║",
+        block_bar, block, reset
+    );
+    println!(
+        "║  {}⚠️  Warn:   {:>5}{}                               ║",
+        warn_bar, warn, reset
+    );
+    println!(
+        "║  {}✅ Allow:   {:>5}{}                               ║",
+        allow_bar, allow, reset
+    );
     println!("╚══════════════════════════════════════════════════════════╝");
     println!();
 

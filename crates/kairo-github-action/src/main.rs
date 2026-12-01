@@ -85,7 +85,10 @@ async fn run_github_action(
     let repository = env::var("GITHUB_REPOSITORY").unwrap_or_default();
 
     if event_name != "pull_request" {
-        println!("Kairo: Not a pull request event ({}), skipping.", event_name);
+        println!(
+            "Kairo: Not a pull request event ({}), skipping.",
+            event_name
+        );
         return Ok(());
     }
 
@@ -95,10 +98,7 @@ async fn run_github_action(
     let pr = event_json
         .get("pull_request")
         .ok_or("No pull_request in event")?;
-    let pr_number = pr
-        .get("number")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0) as u32;
+    let pr_number = pr.get("number").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
     let base_ref = pr
         .get("base")
         .and_then(|v| v.get("ref"))
@@ -121,11 +121,20 @@ async fn run_github_action(
     let risky_patterns = identify_risky_files(&changed_files);
     if risky_patterns.is_empty() {
         println!("Kairo: No risky files detected.");
-        post_success(github_token, &repository, &pr_number, "No risky actions detected.").await?;
+        post_success(
+            github_token,
+            &repository,
+            &pr_number,
+            "No risky actions detected.",
+        )
+        .await?;
         return Ok(());
     }
 
-    println!("Kairo: Checking {} risky file patterns...", risky_patterns.len());
+    println!(
+        "Kairo: Checking {} risky file patterns...",
+        risky_patterns.len()
+    );
 
     let client = Client::builder()
         .timeout(std::time::Duration::from_secs(30))
@@ -171,7 +180,14 @@ async fn run_github_action(
         ("success", &summary)
     };
 
-    post_commit_status(github_token, &repository, head_ref, status_state, status_desc).await?;
+    post_commit_status(
+        github_token,
+        &repository,
+        head_ref,
+        status_state,
+        status_desc,
+    )
+    .await?;
 
     let should_fail = match fail_on {
         "block" => block_count > 0,
@@ -257,30 +273,29 @@ async fn check_pattern(
     let pattern = &file.filename;
     let diff_content = &file.diff;
 
-    let (action_type, ecosystem, package_hint, version_hint) = if pattern.contains("package")
-        || pattern.contains("lock")
-    {
-        let (pkg, ver) = extract_package_from_lock(pattern, diff_content);
-        (ActionType::PackageInstall, Ecosystem::npm, pkg, ver)
-    } else if pattern.contains(".github/workflows") {
-        (ActionType::CiChange, Ecosystem::npm, None, None)
-    } else if pattern.contains("Dockerfile") {
-        let (img, tag) = extract_docker_image(diff_content);
-        (ActionType::PackageInstall, Ecosystem::docker, img, tag)
-    } else if pattern.contains("prisma") || pattern.contains("migrations") {
-        (ActionType::Migration, Ecosystem::npm, None, None)
-    } else if pattern.contains("Cargo.toml") || pattern.contains("Cargo.lock") {
-        let (pkg, ver) = extract_cargo_crate(diff_content);
-        (ActionType::PackageInstall, Ecosystem::cargo, pkg, ver)
-    } else if pattern.contains("requirements.txt") {
-        let (pkg, ver) = extract_pip_package(diff_content);
-        (ActionType::PackageInstall, Ecosystem::pip, pkg, ver)
-    } else if pattern.contains("go.mod") {
-        let (pkg, ver) = extract_go_module(diff_content);
-        (ActionType::PackageInstall, Ecosystem::go, pkg, ver)
-    } else {
-        (ActionType::CommandExec, Ecosystem::npm, None, None)
-    };
+    let (action_type, ecosystem, package_hint, version_hint) =
+        if pattern.contains("package") || pattern.contains("lock") {
+            let (pkg, ver) = extract_package_from_lock(pattern, diff_content);
+            (ActionType::PackageInstall, Ecosystem::npm, pkg, ver)
+        } else if pattern.contains(".github/workflows") {
+            (ActionType::CiChange, Ecosystem::npm, None, None)
+        } else if pattern.contains("Dockerfile") {
+            let (img, tag) = extract_docker_image(diff_content);
+            (ActionType::PackageInstall, Ecosystem::docker, img, tag)
+        } else if pattern.contains("prisma") || pattern.contains("migrations") {
+            (ActionType::Migration, Ecosystem::npm, None, None)
+        } else if pattern.contains("Cargo.toml") || pattern.contains("Cargo.lock") {
+            let (pkg, ver) = extract_cargo_crate(diff_content);
+            (ActionType::PackageInstall, Ecosystem::cargo, pkg, ver)
+        } else if pattern.contains("requirements.txt") {
+            let (pkg, ver) = extract_pip_package(diff_content);
+            (ActionType::PackageInstall, Ecosystem::pip, pkg, ver)
+        } else if pattern.contains("go.mod") {
+            let (pkg, ver) = extract_go_module(diff_content);
+            (ActionType::PackageInstall, Ecosystem::go, pkg, ver)
+        } else {
+            (ActionType::CommandExec, Ecosystem::npm, None, None)
+        };
 
     let action = Action {
         action_type,
@@ -315,7 +330,10 @@ async fn check_pattern(
     Ok(verdict)
 }
 
-fn extract_package_from_lock(filename: &str, diff_content: &str) -> (Option<String>, Option<String>) {
+fn extract_package_from_lock(
+    filename: &str,
+    diff_content: &str,
+) -> (Option<String>, Option<String>) {
     let is_lock_file = filename.contains("package-lock.json")
         || filename.contains("pnpm-lock.yaml")
         || filename.contains("yarn.lock")
@@ -336,7 +354,10 @@ fn extract_package_from_lock(filename: &str, diff_content: &str) -> (Option<Stri
         }
 
         // Skip diff header lines
-        if trimmed.starts_with("+++") || trimmed.starts_with("diff --git") || trimmed.starts_with("@@") {
+        if trimmed.starts_with("+++")
+            || trimmed.starts_with("diff --git")
+            || trimmed.starts_with("@@")
+        {
             continue;
         }
 
@@ -378,10 +399,12 @@ fn extract_package_version(content: &str) -> Option<(String, String)> {
             if after_name.trim().starts_with(':') || after_name.trim().starts_with(',') {
                 if let Some(version_start) = after_name.find('"') {
                     if let Some(version_end) = after_name[version_start + 1..].find('"') {
-                        let version = &after_name[version_start + 1..version_start + 1 + version_end];
+                        let version =
+                            &after_name[version_start + 1..version_start + 1 + version_end];
                         if !version.is_empty() && !pkg_name.is_empty() {
                             // Clean up version (remove ^ ~ >= etc for npm)
-                            let clean_version = version.trim_start_matches(['^', '~', '>', '<', '=']);
+                            let clean_version =
+                                version.trim_start_matches(['^', '~', '>', '<', '=']);
                             return Some((pkg_name.to_string(), clean_version.to_string()));
                         }
                     }
@@ -397,7 +420,9 @@ fn extract_package_version(content: &str) -> Option<(String, String)> {
             let pkg_name = &content[..at_pos];
             let after_at = &content[at_pos + 1..];
             // Version is typically until space, newline, or end
-            let version = after_at.split(|c: char| c.is_whitespace() || c == ',' || c == ')').next()?;
+            let version = after_at
+                .split(|c: char| c.is_whitespace() || c == ',' || c == ')')
+                .next()?;
             if !pkg_name.is_empty() && !version.is_empty() && !version.contains('/') {
                 return Some((pkg_name.to_string(), version.to_string()));
             }
@@ -433,7 +458,10 @@ fn extract_cargo_crate(diff_content: &str) -> (Option<String>, Option<String>) {
         let trimmed = line.trim();
 
         // Skip diff headers
-        if trimmed.starts_with("+++") || trimmed.starts_with("diff --git") || trimmed.starts_with("@@") {
+        if trimmed.starts_with("+++")
+            || trimmed.starts_with("diff --git")
+            || trimmed.starts_with("@@")
+        {
             continue;
         }
 
@@ -465,7 +493,11 @@ fn extract_cargo_crate(diff_content: &str) -> (Option<String>, Option<String>) {
         // Parse crate = "version" pattern
         if let Some(eq_pos) = content.find('=') {
             let name_part = content[..eq_pos].trim();
-            if name_part.is_empty() || !name_part.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-') {
+            if name_part.is_empty()
+                || !name_part
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+            {
                 continue;
             }
 
@@ -491,7 +523,10 @@ fn extract_cargo_crate(diff_content: &str) -> (Option<String>, Option<String>) {
                             if let Some(end_quote) = stripped.find('"') {
                                 let version = &stripped[..end_quote];
                                 if !version.is_empty() {
-                                    return (Some(name_part.to_string()), Some(version.to_string()));
+                                    return (
+                                        Some(name_part.to_string()),
+                                        Some(version.to_string()),
+                                    );
                                 }
                             }
                         }
@@ -509,7 +544,10 @@ fn extract_pip_package(diff_content: &str) -> (Option<String>, Option<String>) {
         let trimmed = line.trim();
 
         // Skip diff headers
-        if trimmed.starts_with("+++") || trimmed.starts_with("diff --git") || trimmed.starts_with("@@") {
+        if trimmed.starts_with("+++")
+            || trimmed.starts_with("diff --git")
+            || trimmed.starts_with("@@")
+        {
             continue;
         }
 
@@ -541,7 +579,10 @@ fn extract_pip_package(diff_content: &str) -> (Option<String>, Option<String>) {
                 let pkg = content[..pos].trim();
                 let version = content[pos + op.len()..].trim();
                 if !pkg.is_empty() && !version.is_empty() && !pkg.starts_with('#') {
-                    let version = version.split(|c: char| c.is_whitespace() || c == ',').next().unwrap_or(version);
+                    let version = version
+                        .split(|c: char| c.is_whitespace() || c == ',')
+                        .next()
+                        .unwrap_or(version);
                     return (Some(pkg.to_string()), Some(version.to_string()));
                 }
             }
@@ -556,7 +597,10 @@ fn extract_go_module(diff_content: &str) -> (Option<String>, Option<String>) {
         let trimmed = line.trim();
 
         // Skip diff headers
-        if trimmed.starts_with("+++") || trimmed.starts_with("diff --git") || trimmed.starts_with("@@") {
+        if trimmed.starts_with("+++")
+            || trimmed.starts_with("diff --git")
+            || trimmed.starts_with("@@")
+        {
             continue;
         }
 
@@ -616,7 +660,10 @@ fn extract_docker_image(diff_content: &str) -> (Option<String>, Option<String>) 
         let trimmed = line.trim();
 
         // Skip diff headers
-        if trimmed.starts_with("+++") || trimmed.starts_with("diff --git") || trimmed.starts_with("@@") {
+        if trimmed.starts_with("+++")
+            || trimmed.starts_with("diff --git")
+            || trimmed.starts_with("@@")
+        {
             continue;
         }
 
@@ -735,7 +782,10 @@ async fn run_local_check(
         return Ok(());
     }
 
-    println!("Kairo: Checking {} risky file patterns...", risky_patterns.len());
+    println!(
+        "Kairo: Checking {} risky file patterns...",
+        risky_patterns.len()
+    );
 
     let client = Client::builder()
         .timeout(std::time::Duration::from_secs(30))
@@ -751,7 +801,10 @@ async fn run_local_check(
         } else if verdict.verdict == "WARN" {
             warn_count += 1;
         }
-        println!("{}: [{}] {} — {}", pattern.filename, verdict.verdict, verdict.title, verdict.summary);
+        println!(
+            "{}: [{}] {} — {}",
+            pattern.filename, verdict.verdict, verdict.title, verdict.summary
+        );
     }
 
     let summary = format!(
