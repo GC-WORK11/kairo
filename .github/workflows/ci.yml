@@ -36,7 +36,7 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace
 
-      - name:_fmt
+      - name: fmt
         run: cargo fmt --check
 
   web:
