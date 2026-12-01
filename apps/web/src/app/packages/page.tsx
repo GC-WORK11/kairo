@@ -1,4 +1,4 @@
-const MOCK_PACKAGES = [
+const SPECIMEN_PACKAGES = [
   { name: "lodash", ecosystem: "npm", risk_score: 5, last_checked: "2 hr ago", advisories: 0, trend: "stable" },
   { name: "express", ecosystem: "npm", risk_score: 18, last_checked: "4 hr ago", advisories: 1, trend: "stable" },
   { name: "axios", ecosystem: "npm", risk_score: 42, last_checked: "6 hr ago", advisories: 2, trend: "up" },
@@ -13,6 +13,9 @@ export default function PackagesPage() {
         <h1 className="text-2xl font-semibold tracking-tight text-stone-950">Packages</h1>
         <p className="mt-1 text-sm text-stone-500">
           Monitor risk scores and advisory status for packages in your dependency graph.
+        </p>
+        <p className="mt-2 text-xs italic text-stone-400">
+          specimen rows — the live table fills in when this console is connected to your own kairo server.
         </p>
       </div>
 
@@ -43,7 +46,7 @@ export default function PackagesPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-stone-100">
-            {MOCK_PACKAGES.map((pkg) => (
+            {SPECIMEN_PACKAGES.map((pkg) => (
               <tr key={pkg.name} className="hover:bg-stone-50 transition-colors">
                 <td className="px-6 py-4">
                   <code className="text-sm font-mono text-stone-700">{pkg.name}</code>
