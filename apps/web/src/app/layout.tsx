@@ -22,7 +22,7 @@ const jetbrains = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Kairo — real-time cloud intelligence for AI coding agents",
+  title: "Kairo — a second opinion before it runs",
   description:
     "Your agent is about to install something. Should it? Kairo validates package installs against live risk data — OSV advisories, the npm registry, publish age, lifecycle scripts, license, provenance — before execution.",
 };
