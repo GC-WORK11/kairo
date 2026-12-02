@@ -41,7 +41,7 @@ export default function ChecksPage() {
   return (
     <div className="mx-auto max-w-6xl px-4 py-8">
       <div className="mb-8">
-        <h1 className="text-2xl font-semibold tracking-tight text-stone-950">Checks</h1>
+        <h1 className="font-serif text-2xl font-semibold tracking-tight text-stone-950">Checks</h1>
         <p className="mt-1 text-sm text-stone-500">
           Full audit trail of all Kairo decisions across your organization.
         </p>
