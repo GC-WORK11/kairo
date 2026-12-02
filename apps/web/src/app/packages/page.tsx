@@ -10,7 +10,7 @@ export default function PackagesPage() {
   return (
     <div className="mx-auto max-w-6xl px-4 py-8">
       <div className="mb-8">
-        <h1 className="text-2xl font-semibold tracking-tight text-stone-950">Packages</h1>
+        <h1 className="font-serif text-2xl font-semibold tracking-tight text-stone-950">Packages</h1>
         <p className="mt-1 text-sm text-stone-500">
           Monitor risk scores and advisory status for packages in your dependency graph.
         </p>
