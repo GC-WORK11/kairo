@@ -161,7 +161,10 @@ export default function Home() {
       // the specimen is a demo for the unengaged visitor. the moment the
       // person has asked their own question — or is even typing one — the
       // demo must not fire at all.
-      if (runSeq.current === 0 && !inputRef.current?.value) {
+      // a shared link is a promise — the recipient was told a verdict lives
+      // here, so it always runs. the input-empty guard is only for the
+      // specimen demo, which must never talk over a typing visitor.
+      if (runSeq.current === 0 && (param || !inputRef.current?.value)) {
         runCheck(specimen);
       }
     }, 700);
